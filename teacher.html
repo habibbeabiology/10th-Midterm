@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teacher — Online Exams</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"><div class="wrap">Loading…</div></div>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function(){
+'use strict';
+var h=U.h, field=U.field, letter=U.letter;
+var pw=sessionStorage.getItem('examPw')||U.fetchStore('examPwSaved')||'';
+var view='login', exams=[], exam=null, dirty=false, res=null, resTimer=null, openRow={};
+
+function studentLink(){return location.href.replace(/[?#].*$/,'').replace(/teacher\.html$/i,'')+'';}
+function api(a,d){return U.api(a,Object.assign({pw:pw},d||{}));}
+function busy(btn,text){if(btn){btn.disabled=true;btn._t=btn.textContent;btn.textContent=text||'Saving…';}return function(){if(btn){btn.disabled=false;btn.textContent=btn._t;}};}
+function fail(e){if(/Wrong password|NO_PASSWORD/.test(e.message)){pw='';sessionStorage.removeItem('examPw');U.store('examPwSaved',null);view='login';render();}U.alertBox('Something went wrong',e.message);}
+function go(v){view=v;clearInterval(resTimer);render();}
+function render(){var y=window.scrollY;var a=U.app();a.innerHTML='';a.className='builder';
+  if(view!=='login')a.appendChild(topbar());
+  a.appendChild(view==='login'?loginView():view==='exams'?examsView():view==='edit'?editView():resultsView());
+  if(view===render._last)window.scrollTo(0,y);render._last=view;}
+function topbar(){return h('div',{class:'topbar'},h('span',{class:'brand'},'Online Exams · Teacher'),
+  h('div',{class:'tabs'},h('button',{class:'tab'+(view==='exams'?' on':''),onclick:function(){leaveEdit(function(){loadExams();});}},'My exams')),
+  h('span',{class:'spacer'}),h('button',{class:'btn small',onclick:function(){pw='';sessionStorage.removeItem('examPw');U.store('examPwSaved',null);go('login');}},'Log out'));}
+function leaveEdit(next){if(view==='edit'&&dirty){U.openModal(function(b,c){b.appendChild(h('h2',null,'Leave without saving?'));b.appendChild(h('p',null,'Your changes to this exam are not saved.'));
+  b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Stay'),h('button',{class:'btn dangerfill',onclick:function(){c();dirty=false;next();}},'Leave')));});}else next();}
+window.addEventListener('beforeunload',function(e){if(view==='edit'&&dirty){e.preventDefault();e.returnValue='';}});
+
+/* ================= login ================= */
+function loginView(){
+  var url=U.serverUrl();
+  var urlIn=h('input',{type:'text',value:url,placeholder:'https://script.google.com/macros/s/…/exec'});
+  var pwIn=h('input',{type:'password',placeholder:'Teacher password'});
+  var remember=h('input',{type:'checkbox'});
+  var msg=h('p',{style:'color:var(--bad);font-weight:600;min-height:1em'}),btn;
+  function login(){var u=urlIn.value.trim();if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)&&!/^http:\/\/localhost/.test(u)){msg.textContent='Paste the web app URL from Google Apps Script (it starts with https://script.google.com/).';return;}
+    if(!window.EXAM_SERVER)U.store('examServerUrl',u);
+    var done=busy(btn,'Connecting…');msg.textContent='';
+    U.api('teacherLogin',{pw:pwIn.value},u).then(function(j){done();
+      if(j.needSetup){setupPw(u);return;}
+      pw=pwIn.value;sessionStorage.setItem('examPw',pw);if(remember.checked)U.store('examPwSaved',pw);loadExams();
+    },function(e){done();msg.textContent=e.message;});}
+  pwIn.addEventListener('keydown',function(e){if(e.key==='Enter')login();});
+  btn=h('button',{class:'btn primary big',onclick:login},'Log in');
+  setTimeout(function(){(url?pwIn:urlIn).focus();},30);
+  return h('div',{class:'start'},h('div',{class:'card'},h('h1',null,'Teacher login'),h('p',{class:'muted'},'Online Exams — create exams and see results live.'),
+    window.EXAM_SERVER?null:field('Exam server address (Google Apps Script web app URL)',urlIn,'Tip: put this address in config.js so you and your students never need to type it.'),
+    field('Password',pwIn,'First time? Type the password you want to use and press Log in.'),
+    h('label',{class:'check',style:'margin-bottom:14px'},remember,'Remember me on this computer (only on your own computer)'),
+    msg,btn));
+}
+function setupPw(u){U.openModal(function(box,close){
+  var a=h('input',{type:'password',placeholder:'New password (6+ characters)'}),b=h('input',{type:'password',placeholder:'Type it again'}),msg=h('p',{style:'color:var(--bad);min-height:1em'});
+  box.appendChild(h('h2',null,'Create your teacher password'));box.appendChild(h('p',{class:'muted'},'This is the first time you connect. Choose a password. Students must never know it.'));
+  box.appendChild(a);box.appendChild(h('div',{style:'height:10px'}));box.appendChild(b);box.appendChild(msg);
+  box.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:close},'Cancel'),h('button',{class:'btn primary',onclick:function(){
+    if(a.value.length<6){msg.textContent='Use at least 6 characters.';return;}if(a.value!==b.value){msg.textContent='The two passwords are different.';return;}
+    U.api('setPassword',{pw:a.value},u).then(function(){pw=a.value;sessionStorage.setItem('examPw',pw);close();loadExams();},function(e){msg.textContent=e.message;});}},'Save password')));
+});}
+
+/* ================= exam list ================= */
+function loadExams(){api('listExams').then(function(j){exams=j.exams.sort(function(a,b){return b.updated-a.updated;});go('exams');},fail);}
+function examsView(){
+  var w=h('div',{class:'wrap'});
+  var link=studentLink();
+  w.appendChild(h('section',{class:'card'},h('h2',null,'Student link'),h('p',{class:'muted',style:'margin-top:0'},'Open this on the lab computers. Students type the exam code shown below for each exam.'),
+    h('div',{class:'linkbox'},h('code',null,link),h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(link).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'))));
+  w.appendChild(h('div',{class:'row',style:'margin:24px 0 12px'},h('h2',{style:'margin:0'},'My exams'),h('span',{class:'spacer'}),
+    h('button',{class:'btn primary',onclick:function(){exam=newExam();dirty=false;go('edit');}},'+ New exam')));
+  if(!exams.length)w.appendChild(h('div',{class:'card empty'},'No exams yet. Click “+ New exam” to make your first one.'));
+  exams.forEach(function(x){
+    w.appendChild(h('section',{class:'card'},h('div',{class:'examrow'},
+      h('div',{style:'flex:1;min-width:220px'},h('h3',{dir:'auto'},x.title),h('div',{class:'muted small'},x.questions+' questions · '+x.points+' points · '+x.attempts+' student'+(x.attempts===1?'':'s'))),
+      h('div',{style:'text-align:center'},h('div',{class:'small muted'},'Exam code'),h('span',{class:'code'},x.code)),
+      openToggle(x,function(){render();}),
+      h('div',{class:'row'},
+        h('button',{class:'btn primary',onclick:function(){openResults(x.code);}},'Results'),
+        h('button',{class:'btn',onclick:function(e){var d=busy(e.target,'Loading…');api('getExamFull',{code:x.code}).then(function(j){d();exam=j.exam;dirty=false;go('edit');},function(er){d();fail(er);});}},'Edit'),
+        h('button',{class:'btn',title:'Make a copy with a new code',onclick:function(e){var d=busy(e.target,'Copying…');api('getExamFull',{code:x.code}).then(function(j){var c=j.exam;delete c.code;c.title=c.title+' (copy)';return api('saveExam',{exam:c});}).then(function(){d();loadExams();},function(er){d();fail(er);});}},'Copy'),
+        h('button',{class:'icon-btn del',title:'Delete exam',onclick:function(){delExam(x);}},'✕')))));
+  });
+  w.appendChild(h('p',{class:'small muted',style:'text-align:center;margin-top:30px'},'Everything is stored in your Google Sheet (tabs “Exams” and “Results”).'));
+  return w;
+}
+function openToggle(x,after){var b=h('button',{class:'pill '+(x.open?'open':'closed'),title:'Students can only start an exam while it is open',onclick:function(){
+  var to=!x.open;b.disabled=true;api('setOpen',{code:x.code,open:to}).then(function(){x.open=to;if(res&&res.exam.code===x.code)res.open=to;after();},function(e){b.disabled=false;fail(e);});}},
+  h('span',{class:'dotc'}),x.open?'Open — click to close':'Closed — click to open');return b;}
+function delExam(x){U.openModal(function(b,c){b.appendChild(h('h2',null,'Delete “'+x.title+'”?'));b.appendChild(h('p',null,'This deletes the exam and all '+x.attempts+' student result'+(x.attempts===1?'':'s')+'. This cannot be undone.'));
+  b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Cancel'),h('button',{class:'btn dangerfill',onclick:function(e){busy(e.target,'Deleting…');api('deleteExam',{code:x.code}).then(function(){c();loadExams();},function(er){c();fail(er);});}},'Delete forever')));});}
+
+/* ================= editor ================= */
+function newExam(){return{title:'Biology Midterm',instructions:'',minutes:60,warnings:0,shuffleQ:false,shuffleO:false,questions:[]};}
+function newQ(type){var q={id:U.uid(),type:type,text:'',image:'',points:type==='sa'?2:1,options:[],correct:null};if(type==='mc')q.options=['','','',''];if(type==='tf')q.options=['True','False'];return q;}
+function ch(){dirty=true;}
+function editView(){
+  var w=h('div',{class:'wrap'});
+  var warnSel=h('select',{onchange:function(e){exam.warnings=+e.target.value;ch();}},h('option',{value:'0'},'0 — leaving once ends the exam (strict)'),h('option',{value:'1'},'1 warning, then kicked out'),h('option',{value:'2'},'2 warnings, then kicked out'),h('option',{value:'3'},'3 warnings, then kicked out'));
+  warnSel.value=String(exam.warnings||0);
+  w.appendChild(h('section',{class:'card'},h('div',{class:'row',style:'margin-bottom:12px'},h('h2',{style:'margin:0'},exam.code?'Edit exam':'New exam'),exam.code?h('span',{class:'code'},exam.code):null),
+    h('div',{class:'grid2'},
+      field('Exam title',h('input',{type:'text',value:exam.title,dir:'auto',oninput:function(e){exam.title=e.target.value;ch();}})),
+      field('Time limit (minutes)',h('input',{type:'number',min:'1',max:'600',value:exam.minutes,oninput:function(e){exam.minutes=Math.max(1,parseInt(e.target.value,10)||0);ch();}})),
+      field('If a student leaves the exam window',warnSel,'Leaving = switching tab or program, pressing Esc, minimizing, or closing the page.'),
+      h('div',null,h('label',{class:'check'},h('input',{type:'checkbox',checked:exam.shuffleQ,onchange:function(e){exam.shuffleQ=e.target.checked;ch();}}),'Shuffle question order for each student'),
+        h('label',{class:'check'},h('input',{type:'checkbox',checked:exam.shuffleO,onchange:function(e){exam.shuffleO=e.target.checked;ch();}}),'Shuffle answer choices'))),
+    field('Instructions for students (optional)',h('textarea',{dir:'auto',value:exam.instructions,placeholder:'e.g. Answer all questions. Calculators are not allowed.',oninput:function(e){exam.instructions=e.target.value;ch();}}))));
+  var total=exam.questions.reduce(function(s,q){return s+(+q.points||0);},0);
+  w.appendChild(h('div',{class:'row',style:'margin:24px 0 12px'},h('h2',{style:'margin:0'},'Questions'),
+    h('span',{class:'muted'},exam.questions.length+' question'+(exam.questions.length===1?'':'s')+' · '+total+' points'),h('span',{class:'spacer'}),h('button',{class:'btn',onclick:pasteModal},'Paste many questions')));
+  if(!exam.questions.length)w.appendChild(h('div',{class:'card empty'},'No questions yet. Add one below, or use “Paste many questions” to add a whole list at once.'));
+  exam.questions.forEach(function(q,i){w.appendChild(qCard(q,i));});
+  w.appendChild(h('div',{class:'addbar'},h('span',{class:'muted',style:'align-self:center'},'Add a question:'),
+    h('button',{class:'btn',onclick:function(){add('mc');}},'+ Multiple choice'),h('button',{class:'btn',onclick:function(){add('tf');}},'+ True / False'),h('button',{class:'btn',onclick:function(){add('sa');}},'+ Short answer')));
+  w.appendChild(h('div',{class:'actionbar'},h('button',{class:'btn',onclick:function(){leaveEdit(loadExams);}},'← Back to my exams'),h('span',{class:'spacer'}),
+    h('span',{class:'small muted'},exam.code?'Changes apply as soon as you save.':''),h('button',{class:'btn primary big',onclick:saveExam},'Save exam')));
+  return w;
+}
+function add(type){exam.questions.push(newQ(type));ch();render();setTimeout(function(){var t=document.querySelectorAll('.qcard textarea');if(t.length)t[t.length-1].focus();window.scrollTo(0,document.body.scrollHeight);},30);}
+function changeType(q,t){if(t===q.type)return;if(t==='mc'){q.options=q.type==='tf'?['True','False','','']:['','','',''];if(q.type!=='tf')q.correct=null;}else if(t==='tf'){q.options=['True','False'];q.correct=null;}else{q.options=[];q.correct=null;}q.type=t;}
+function qCard(q,i){
+  var typeSel=h('select',{onchange:function(e){changeType(q,e.target.value);ch();render();}},h('option',{value:'mc'},'Multiple choice'),h('option',{value:'tf'},'True / False'),h('option',{value:'sa'},'Short answer'));typeSel.value=q.type;
+  var head=h('div',{class:'qhead'},h('span',{class:'qnum'},'Q'+(i+1)),typeSel,
+    h('input',{type:'number',class:'pts',min:'0',step:'0.5',value:q.points,title:'Points',onchange:function(e){q.points=Math.max(0,parseFloat(e.target.value)||0);ch();render();}}),h('span',{class:'muted small'},'pts'),h('span',{class:'spacer'}),
+    h('button',{class:'icon-btn',title:'Move up',disabled:i===0,onclick:function(){move(i,-1);}},'↑'),h('button',{class:'icon-btn',title:'Move down',disabled:i===exam.questions.length-1,onclick:function(){move(i,1);}},'↓'),
+    h('button',{class:'icon-btn',title:'Duplicate',onclick:function(){var c=JSON.parse(JSON.stringify(q));c.id=U.uid();exam.questions.splice(i+1,0,c);ch();render();}},'⧉'),
+    h('button',{class:'icon-btn del',title:'Delete question',onclick:function(){exam.questions.splice(i,1);ch();render();}},'✕'));
+  var body=[h('textarea',{dir:'auto',value:q.text,placeholder:'Type the question…',oninput:function(e){q.text=e.target.value;ch();}})];
+  if(q.image)body.push(h('div',null,h('img',{class:'qimg',src:q.image,alt:''}),h('button',{class:'btn small danger',onclick:function(){q.image='';ch();render();}},'Remove picture')));
+  else body.push(h('div',{style:'margin-top:8px'},h('button',{class:'btn small',onclick:function(){U.pickFile('image/*',false,function(f){if(f[0])U.shrinkImage(f[0],function(d){q.image=d;ch();render();});});}},'+ Add picture (diagram, graph…)')));
+  if(q.type!=='sa'){
+    var opts=h('div',{style:'margin-top:12px'},h('div',{class:'muted small'},q.correct==null?'Click the circle next to the correct answer.':'Correct answer is marked in green.'));
+    q.options.forEach(function(o,j){opts.appendChild(h('div',{class:'opt-row'+(q.correct===j?' is-correct':'')},
+      h('input',{type:'radio',name:'c_'+q.id,checked:q.correct===j,title:'Mark as correct',onchange:function(){q.correct=j;ch();render();}}),h('span',{class:'opt-letter'},letter(j)),
+      q.type==='tf'?h('span',{style:'flex:1'},o):h('input',{type:'text',dir:'auto',value:o,placeholder:'Choice '+letter(j),oninput:function(e){q.options[j]=e.target.value;ch();}}),
+      q.correct===j?h('span',{class:'correct-tag'},'✓ correct'):null,
+      (q.type==='mc'&&q.options.length>2)?h('button',{class:'icon-btn del',title:'Remove choice',onclick:function(){q.options.splice(j,1);if(q.correct===j)q.correct=null;else if(q.correct>j)q.correct--;ch();render();}},'✕'):null));});
+    if(q.type==='mc'&&q.options.length<8)opts.appendChild(h('button',{class:'btn small',onclick:function(){q.options.push('');ch();render();}},'+ Add choice'));
+    body.push(opts);
+  }else body.push(h('p',{class:'muted small',style:'margin:10px 0 0'},'Students type their answer. You give the points yourself in Results.'));
+  return h('section',{class:'card qcard'},head,body);
+}
+function move(i,d){var q=exam.questions.splice(i,1)[0];exam.questions.splice(i+d,0,q);ch();render();}
+function pasteModal(){U.openModal(function(box,close){
+  var ta=h('textarea',{dir:'auto',style:'min-height:240px;font-family:ui-monospace,Consolas,monospace;font-size:14px',placeholder:'Paste your questions here…'});
+  box.appendChild(h('h2',null,'Paste many questions'));
+  box.appendChild(h('p',{class:'small muted',style:'margin:0'},'Leave an empty line between questions. Put * in front of the correct choice. A question with no choices becomes short answer.'));
+  box.appendChild(h('pre',{class:'sample'},'1. Which organelle makes ATP?\nA) Ribosome\n*B) Mitochondrion\nC) Golgi apparatus\nD) Lysosome\n\n2. Enzymes are proteins.\n*True\nFalse\n\n3. Explain how temperature affects enzyme activity.'));
+  box.appendChild(ta);var msg=h('p',{class:'small',style:'color:var(--bad);margin:6px 0 0'});box.appendChild(msg);
+  box.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:close},'Cancel'),h('button',{class:'btn primary',onclick:function(){
+    var qs=parseBulk(ta.value);if(!qs.length){msg.textContent='No questions found.';return;}
+    qs.forEach(function(q){exam.questions.push(q);});ch();close();render();
+    var miss=qs.filter(function(q){return q.type!=='sa'&&q.correct==null;}).length;
+    U.alertBox('Added '+qs.length+' question'+(qs.length===1?'':'s'),miss?miss+' question(s) have no correct answer marked yet. Click the circle next to the right choice.':'');
+  }},'Add questions')));setTimeout(function(){ta.focus();},20);},{wide:true});}
+function parseBulk(text){
+  var blocks=text.replace(/\r/g,'').split(/\n\s*\n/).map(function(b){return b.trim();}).filter(Boolean);
+  return blocks.map(function(b){
+    var lines=b.split('\n').map(function(l){return l.trim();}).filter(Boolean),qt=[],opts=[],correct=null,ansLetter=null;
+    lines.forEach(function(l,idx){
+      var am=l.match(/^(answer|ans|key)\s*[:\-]\s*([A-Ha-h]|true|false)\b/i);if(am&&idx>0){ansLetter=am[2];return;}
+      var tf=l.match(/^(\*)?\s*(true|false)\s*(\*)?$/i),m=l.match(/^(\*)?\s*\(?([A-Ha-h])[\)\.:]\s*(.+?)\s*(\*)?$/);
+      if(idx>0&&tf){if(tf[1]||tf[3])correct=opts.length;opts.push(tf[2].charAt(0).toUpperCase()+tf[2].slice(1).toLowerCase());}
+      else if(idx>0&&m){if(m[1]||m[4])correct=opts.length;opts.push(m[3]);}
+      else if(!opts.length)qt.push(l);else opts[opts.length-1]+=' '+l;});
+    var q,t=qt.join('\n').replace(/^(q(uestion)?\s*)?\d+\s*[\.\):\-]\s*/i,'');
+    if(!opts.length)q=newQ('sa');else if(opts.length===2&&/^true$/i.test(opts[0])&&/^false$/i.test(opts[1]))q=newQ('tf');else{q=newQ('mc');q.options=opts;}
+    if(ansLetter!=null&&q.type!=='sa'){if(/^true$/i.test(ansLetter))correct=0;else if(/^false$/i.test(ansLetter))correct=1;else correct=ansLetter.toUpperCase().charCodeAt(0)-65;}
+    q.text=t;q.correct=(correct!=null&&correct<q.options.length)?correct:null;return q;});
+}
+function validate(){var e=[];if(!String(exam.title).trim())e.push('Give the exam a title.');if(!(exam.minutes>=1))e.push('Set a time limit.');if(!exam.questions.length)e.push('Add at least one question.');
+  exam.questions.forEach(function(q,i){var n='Question '+(i+1)+': ';if(!q.text.trim()&&!q.image)e.push(n+'the question is empty.');
+    if(q.type==='mc'){if(q.options.length<2)e.push(n+'needs at least 2 choices.');q.options.forEach(function(o,j){if(!String(o).trim())e.push(n+'choice '+letter(j)+' is empty (type it or remove it).');});}
+    if(q.type!=='sa'&&q.correct==null)e.push(n+'mark the correct answer.');if(!(+q.points>0))e.push(n+'points must be more than 0.');});return e;}
+function saveExam(e){
+  var errs=validate();
+  if(errs.length){U.openModal(function(box,close){box.appendChild(h('h2',null,'Fix these first'));box.appendChild(h('ul',{class:'errlist'},errs.slice(0,15).map(function(x){return h('li',null,x);})));if(errs.length>15)box.appendChild(h('p',{class:'muted'},'…and '+(errs.length-15)+' more.'));box.appendChild(h('div',{class:'row'},h('button',{class:'btn primary',onclick:close},'OK')));});return;}
+  exam.title=exam.title.trim();
+  var done=busy(e&&e.target);
+  var wasNew=!exam.code;
+  api('saveExam',{exam:exam}).then(function(j){done();exam.code=j.code;dirty=false;render();
+    U.openModal(function(b,c){b.appendChild(h('h2',null,'✓ Exam saved'));
+      b.appendChild(h('p',null,'Exam code: ',h('span',{class:'code'},j.code)));
+      b.appendChild(h('p',null,wasNew?'The exam is CLOSED for now. On exam day, open it from “My exams”, write the code on the board, and students type it at the student link.':'Your changes are saved.'));
+      b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Keep editing'),h('button',{class:'btn primary',onclick:function(){c();loadExams();}},'Go to my exams')));});
+  },function(er){done();fail(er);});
+}
+
+/* ================= results ================= */
+var STATUS={in_progress:['Taking the exam','warn'],kicked:['Left window — FAIL','bad'],unlocked:['Allowed to continue','warn'],submitted:['Submitted','ok'],timeup:['Time ran out','ok']};
+function openResults(code){api('results',{code:code}).then(function(j){res=j;openRow={};go('results');resTimer=setInterval(refresh,10000);},fail);}
+function refresh(){if(view!=='results'||!res)return;var ae=document.activeElement;if(ae&&/INPUT|TEXTAREA/.test(ae.tagName))return;if(document.querySelector('.overlay'))return;
+  api('results',{code:res.exam.code}).then(function(j){if(view!=='results')return;res=j;render();},function(){});}
+function keyOf(q){return q.correct;}
+function scoreOf(a){var auto=0,sa=0,max=0,pending=0;res.exam.questions.forEach(function(q){var p=+q.points||0;max+=p;
+  if(q.type==='sa'){var v=a.sa[q.id];if(v==null||v==='')pending++;else sa+=+v||0;}else if(a.answers[q.id]!=null&&a.answers[q.id]===keyOf(q))auto+=p;});
+  return{total:auto+sa,max:max,pending:pending};}
+function liveStatus(a){if(a.status==='in_progress'&&U.now()>a.deadline+120000)return['Did not submit','bad'];return STATUS[a.status]||[a.status,''];}
+function resultsView(){
+  var w=h('div',{class:'wrap',style:'max-width:1150px'}),ex=res.exam,list=res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);});
+  var c={taking:0,done:0,kicked:0};list.forEach(function(a){if(a.status==='kicked')c.kicked++;else if(a.status==='submitted'||a.status==='timeup')c.done++;else c.taking++;});
+  w.appendChild(h('section',{class:'card'},
+    h('div',{class:'row'},h('h2',{style:'margin:0',dir:'auto'},ex.title),h('span',{class:'code'},ex.code),h('span',{class:'spacer'}),
+      openToggle({code:ex.code,open:res.open},function(){render();})),
+    h('div',{class:'stats'},h('div',{class:'stat'},h('b',null,list.length),'students'),h('div',{class:'stat'},h('b',null,c.taking),'taking now'),h('div',{class:'stat'},h('b',null,c.done),'finished'),h('div',{class:'stat',style:c.kicked?'background:var(--bad2);color:var(--bad)':''},h('b',null,c.kicked),'kicked out')),
+    h('div',{class:'row'},h('span',{class:'small muted'},'Updates by itself every 10 seconds.'),h('span',{class:'spacer'}),
+      h('button',{class:'btn',onclick:function(){api('results',{code:ex.code}).then(function(j){res=j;render();},fail);}},'Refresh now'),
+      h('button',{class:'btn',disabled:!list.length,onclick:exportCSV},'Download grades (CSV)'))));
+  if(!list.length){w.appendChild(h('div',{class:'card empty'},res.open?'No students have started yet. Students go to the student link and type code '+ex.code+'.':'The exam is closed. Click “Closed — click to open” when you are ready to start.'));return w;}
+  var tb=h('tbody');
+  list.forEach(function(a){var st=liveStatus(a),s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven;
+    var scoreCell=fail?h('span',{class:'wrong'},'FAIL'):h('span',null,s.total+' / '+s.max,s.pending?h('div',{class:'small muted'},s.pending+' to grade'):null);
+    tb.appendChild(h('tr',null,h('td',{'data-l':'Student'},h('b',{dir:'auto'},a.name),h('div',{class:'small muted',dir:'auto'},a.cls||'')),
+      h('td',null,h('span',{class:'badge '+st[1]},st[0]),a.status==='in_progress'?h('div',{class:'small muted'},U.fmtLeft(a.deadline-U.now())+' left'):null,a.forgiven?h('div',{class:'small muted'},'Forgiven'):null),
+      h('td',null,scoreCell),h('td',null,fail?'0%':(s.max?Math.round(s.total/s.max*1000)/10+'%':'')),
+      h('td',null,a.violations.length?h('span',{class:'wrong'},a.violations.length+'×'):'0'),
+      h('td',{class:'small muted'},U.clock(a.startMs)+' → '+(a.endMs?U.clock(a.endMs):'…')),
+      h('td',null,h('button',{class:'btn small',onclick:function(){openRow[a.id]=!openRow[a.id];render();}},openRow[a.id]?'Hide':'Open'))));
+    if(openRow[a.id])tb.appendChild(h('tr',{class:'detail'},h('td',{colspan:'7'},detail(a))));});
+  w.appendChild(h('section',{class:'card',style:'padding:8px 14px;overflow:auto'},h('table',null,h('thead',null,h('tr',null,['Student','Status','Score','%','Left window','Time',''].map(function(x){return h('th',null,x);}))),tb)));
+  return w;
+}
+function update(a,changes,btn){var d=busy(btn,'…');return api('teacherUpdate',{id:a.id,changes:changes}).then(function(){d();return api('results',{code:res.exam.code});}).then(function(j){res=j;render();},function(e){d();fail(e);});}
+function detail(a){
+  var d=h('div',{style:'padding:6px 4px'});
+  var acts=h('div',{class:'row',style:'margin-bottom:12px'});
+  if(a.status==='kicked'||a.status==='timeup'){
+    var extra=h('input',{type:'number',min:'0',max:'120',value:a.deadline<U.now()+60000?'10':'0',style:'width:80px'});
+    acts.appendChild(h('span',{class:'row',style:'gap:6px'},h('button',{class:'btn primary small',onclick:function(e){update(a,{unlock:true,extraMinutes:+extra.value||0},e.target);}},'Let student continue'),'+',extra,h('span',{class:'small'},'extra min')));
+  }
+  if(a.status==='kicked')acts.appendChild(h('label',{class:'check'},h('input',{type:'checkbox',checked:!!a.forgiven,onchange:function(e){update(a,{forgiven:e.target.checked});}}),'Forgive — grade normally'));
+  var rm=h('button',{class:'btn small danger',onclick:function(){if(!rm._armed){rm._armed=true;rm.textContent='Click again: delete this attempt';rm.className='btn small dangerfill';return;}update(a,{remove:true},rm);}},'Delete attempt (allow a fresh start)');
+  acts.appendChild(h('span',{class:'spacer'}));acts.appendChild(rm);d.appendChild(acts);
+  if(a.status==='unlocked')d.appendChild(h('p',{class:'small',style:'color:var(--warn)'},'Waiting for the student to press “Continue exam”. If they changed computer, they can type the same code and name again.'));
+  if(a.violations.length)d.appendChild(h('div',{style:'margin-bottom:10px'},h('b',null,'Left the exam window:'),h('ul',{style:'margin:4px 0'},a.violations.map(function(v){return h('li',null,U.clock(v.t)+' — '+v.reason);}))));
+  res.exam.questions.forEach(function(q,i){var ans=a.answers[q.id];var row=h('div',{class:'ans'},h('div',null,h('b',null,'Q'+(i+1)+'. '),h('span',{dir:'auto'},q.text||'(picture question)'),h('span',{class:'muted small'},'  ('+q.points+' pt)')));
+    if(q.type==='sa'){row.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},U.answerText(q,ans)));
+      row.appendChild(h('label',{class:'row small',style:'gap:6px'},'Points:',h('input',{type:'number',min:'0',max:String(q.points),step:'0.5',style:'width:90px',value:a.sa[q.id]!=null?a.sa[q.id]:'',
+        onchange:function(e){var o={};o[q.id]=e.target.value===''?null:e.target.value;update(a,{sa:o});}}),' / '+q.points));}
+    else{var ok=ans!=null&&ans===keyOf(q);row.appendChild(h('div',null,'Answer: ',h('span',{dir:'auto',class:ok?'right':'wrong'},U.answerText(q,ans)),ok?'  ✓':'  ✗  (correct: '+U.answerText(q,keyOf(q))+')'));}
+    d.appendChild(row);});
+  return d;
+}
+function exportCSV(){var rows=[['Name','Class','Status','Score','Max','Percent','Short answers not graded','Times left window','Started','Ended']];
+  res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(a){var s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven;
+    rows.push([a.name,a.cls||'',fail?'FAIL - left window':liveStatus(a)[0],fail?0:s.total,s.max,fail?0:(s.max?Math.round(s.total/s.max*1000)/10:''),s.pending,a.violations.length,a.startMs?new Date(a.startMs).toLocaleString():'',a.endMs?new Date(a.endMs).toLocaleString():'']);});
+  var csv='﻿'+rows.map(function(r){return r.map(function(c){c=String(c);if(/^[=+\-@]/.test(c))c="'"+c;return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(',');}).join('\r\n');
+  U.download(U.safeName(res.exam.title)+' - grades.csv',csv,'text/csv');}
+
+/* ================= boot ================= */
+if(pw&&U.serverUrl()){api('teacherLogin').then(function(j){if(j.needSetup){pw='';go('login');}else loadExams();},function(){pw='';go('login');});}
+else go('login');
+})();
+</script>
+</body>
+</html>

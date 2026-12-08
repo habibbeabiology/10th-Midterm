@@ -1,0 +1,357 @@
+/**
+ * ONLINE EXAM SERVER — Google Apps Script
+ * ---------------------------------------
+ * Paste this whole file into Extensions > Apps Script of a new Google Sheet,
+ * then Deploy > New deployment > Web app  (Execute as: Me, Who has access: Anyone).
+ * Your exams and every student's answers are stored in that Google Sheet.
+ * You do not need to edit anything in this file.
+ */
+
+const TAB = { EXAMS: 'Exams', RESULTS: 'Results', DATA: 'Data (do not edit)' };
+const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated'];
+const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Score', 'Max', 'Result', 'Times left window',
+  'Started', 'Ended', 'Deadline ms', 'Updated ms', 'Answers', 'Violations', 'Short answer points', 'Forgiven',
+  'Warnings used', 'Name key', 'Start ms', 'End ms'];
+const R = { id: 0, exam: 1, name: 2, cls: 3, status: 4, score: 5, max: 6, result: 7, left: 8, started: 9, ended: 10,
+  deadline: 11, updated: 12, answers: 13, viol: 14, sa: 15, forgiven: 16, warn: 17, key: 18, startMs: 19, endMs: 20 };
+const GRACE_MS = 120000; // answers are still accepted 2 minutes after the deadline (slow networks)
+
+/* ------------------------------------------------------------------ entry points */
+function doGet() { return json({ ok: true, service: 'exam-server', version: 1, now: Date.now() }); }
+
+function doPost(e) {
+  let req;
+  try { req = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
+  catch (x) { return json({ ok: false, error: 'Bad request', now: Date.now() }); }
+  const fn = API[req.action];
+  if (!fn) return json({ ok: false, error: 'Unknown action', now: Date.now() });
+  const needsLock = WRITES.indexOf(req.action) >= 0;
+  const lock = LockService.getScriptLock();
+  if (needsLock) {
+    try { lock.waitLock(25000); } catch (x) { return json({ ok: false, busy: true, error: 'Server busy, trying again…', now: Date.now() }); }
+  }
+  try {
+    const out = fn(req) || {};
+    out.ok = true; out.now = Date.now();
+    return json(out);
+  } catch (err) {
+    return json({ ok: false, error: String((err && err.message) || err), now: Date.now() });
+  } finally {
+    if (needsLock) lock.releaseLock();
+  }
+}
+
+const WRITES = ['setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
+  'start', 'save', 'violation', 'submit', 'continueExam'];
+
+/* ------------------------------------------------------------------ API */
+const API = {
+  /* ---------- teacher ---------- */
+  teacherLogin(r) {
+    if (!props().getProperty('PW')) return { needSetup: true };
+    auth(r); return {};
+  },
+  setPassword(r) {
+    if (props().getProperty('PW')) throw new Error('A password is already set.');
+    if (!r.pw || String(r.pw).length < 6) throw new Error('Use at least 6 characters.');
+    props().setProperty('PW', hash(r.pw)); return {};
+  },
+  changePassword(r) {
+    auth(r);
+    if (!r.newPw || String(r.newPw).length < 6) throw new Error('Use at least 6 characters.');
+    props().setProperty('PW', hash(r.newPw)); return {};
+  },
+  listExams(r) {
+    auth(r);
+    const counts = {};
+    rows(TAB.RESULTS, RES_COLS).forEach(v => { counts[v[R.exam]] = (counts[v[R.exam]] || 0) + 1; });
+    return { exams: rows(TAB.EXAMS, EXAM_COLS).map(v => ({
+      code: String(v[0]), title: String(v[1]), open: v[2] === 'yes', questions: +v[3] || 0, points: +v[4] || 0,
+      updated: +v[5] || 0, attempts: counts[v[0]] || 0 })) };
+  },
+  getExamFull(r) { auth(r); const ex = loadExam(r.code); if (!ex) throw new Error('Exam not found'); return { exam: ex }; },
+  saveExam(r) {
+    auth(r);
+    const e = r.exam;
+    if (!e || !e.title || !Array.isArray(e.questions) || !e.questions.length) throw new Error('The exam needs a title and questions.');
+    const sh = tab(TAB.EXAMS, EXAM_COLS);
+    let code = e.code ? String(e.code).toUpperCase() : '';
+    let row = code ? findRow(sh, 0, code) : 0;
+    if (code && !row) throw new Error('Exam not found');
+    if (!code) code = newCode();
+    e.code = code;
+    const points = e.questions.reduce((s, q) => s + (+q.points || 0), 0);
+    putBlob('exam:' + code, JSON.stringify(e));
+    const open = row ? sh.getRange(row, 3).getValue() : 'no';
+    const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now())]];
+    if (row) sh.getRange(row, 1, 1, EXAM_COLS.length).setValues(vals);
+    else sh.getRange(sh.getLastRow() + 1, 1, 1, EXAM_COLS.length).setValues(vals);
+    CacheService.getScriptCache().remove('meta:' + code);
+    rescoreExam(code);
+    return { code: code };
+  },
+  setOpen(r) {
+    auth(r);
+    const sh = tab(TAB.EXAMS, EXAM_COLS);
+    const row = findRow(sh, 0, String(r.code));
+    if (!row) throw new Error('Exam not found');
+    sh.getRange(row, 3).setValue(r.open ? 'yes' : 'no');
+    return {};
+  },
+  deleteExam(r) {
+    auth(r);
+    const code = String(r.code);
+    const sh = tab(TAB.EXAMS, EXAM_COLS);
+    const row = findRow(sh, 0, code);
+    if (row) sh.deleteRow(row);
+    deleteBlob('exam:' + code);
+    const rs = tab(TAB.RESULTS, RES_COLS);
+    const all = rows(TAB.RESULTS, RES_COLS);
+    for (let i = all.length - 1; i >= 0; i--) if (String(all[i][R.exam]) === code) rs.deleteRow(i + 2);
+    CacheService.getScriptCache().remove('meta:' + code);
+    return {};
+  },
+  results(r) {
+    auth(r);
+    const code = String(r.code);
+    const ex = loadExam(code);
+    if (!ex) throw new Error('Exam not found');
+    const er = findRow(tab(TAB.EXAMS, EXAM_COLS), 0, code);
+    const open = er ? tab(TAB.EXAMS, EXAM_COLS).getRange(er, 3).getValue() === 'yes' : false;
+    const list = rows(TAB.RESULTS, RES_COLS).filter(v => String(v[R.exam]) === code).map(fromRow);
+    return { exam: ex, open: open, attempts: list };
+  },
+  teacherUpdate(r) {
+    auth(r);
+    const a = getAttempt(r.id);
+    if (!a) throw new Error('Attempt not found');
+    const c = r.changes || {};
+    if (c.remove) { a.sh.deleteRow(a.row); return { removed: true }; }
+    const o = a.o, m = meta(o.exam);
+    if (c.sa) {
+      m.questions.forEach(q => {
+        if (q.type !== 'sa' || !(q.id in c.sa)) return;
+        const v = c.sa[q.id];
+        if (v === null || v === '') delete o.sa[q.id]; else o.sa[q.id] = Math.min(q.points, Math.max(0, +v || 0));
+      });
+    }
+    if ('forgiven' in c) o.forgiven = !!c.forgiven;
+    if (c.unlock) {
+      if (['kicked', 'timeup', 'submitted'].indexOf(o.status) < 0 && o.status !== 'unlocked') throw new Error('This student is still taking the exam.');
+      const extra = Math.max(0, +c.extraMinutes || 0) * 60000;
+      const base = Math.max(o.deadline, Date.now());
+      o.deadline = extra ? base + extra : o.deadline;
+      if (o.deadline <= Date.now() + 15000) throw new Error('Time is over. Add extra minutes to let the student continue.');
+      o.status = 'unlocked'; o.endMs = '';
+    }
+    putAttempt(a, m);
+    return { attempt: o };
+  },
+
+  /* ---------- students ---------- */
+  getExam(r) {
+    const code = String(r.code || '').toUpperCase().trim();
+    const sh = tab(TAB.EXAMS, EXAM_COLS);
+    const row = findRow(sh, 0, code);
+    if (!row) throw new Error('Exam code not found. Check the code and try again.');
+    let allowed = sh.getRange(row, 3).getValue() === 'yes';
+    if (!allowed && r.id) { const a = getAttempt(r.id); allowed = !!(a && a.o.exam === code); }
+    if (!allowed) throw new Error('This exam is not open yet. Wait for your teacher.');
+    const ex = loadExam(code);
+    return { exam: {
+      code: code, title: ex.title, instructions: ex.instructions || '', minutes: +ex.minutes, warnings: +ex.warnings || 0,
+      shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
+      questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0 })) } };
+  },
+  start(r) {
+    const code = String(r.code || '').toUpperCase().trim();
+    const sh = tab(TAB.EXAMS, EXAM_COLS);
+    const row = findRow(sh, 0, code);
+    if (!row) throw new Error('Exam code not found.');
+    if (sh.getRange(row, 3).getValue() !== 'yes') throw new Error('This exam is not open yet. Wait for your teacher.');
+    const name = clean(r.name, 60), cls = clean(r.cls, 30);
+    if (!name) throw new Error('Type your name.');
+    const key = code + '|' + norm(name);
+    const m = meta(code);
+    const rs = tab(TAB.RESULTS, RES_COLS);
+    const existingRow = findRow(rs, R.key, key);
+    if (existingRow) {
+      const a = getAttempt(String(rs.getRange(existingRow, 1).getValue()));
+      if (a.o.status === 'unlocked') { a.o.status = 'in_progress'; putAttempt(a, m); return { attempt: pub(a.o, m) }; }
+      throw new Error('An exam with this name was already started. Raise your hand and ask your teacher.');
+    }
+    const now = Date.now();
+    const o = { id: Utilities.getUuid(), exam: code, name: name, cls: cls, status: 'in_progress', answers: {}, violations: [],
+      sa: {}, forgiven: false, warn: 0, startMs: now, endMs: '', deadline: now + m.minutes * 60000, updated: now, key: key };
+    rs.getRange(rs.getLastRow() + 1, 1, 1, RES_COLS.length).setValues([toRow(o, m)]);
+    return { attempt: pub(o, m) };
+  },
+  save(r) {
+    const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
+    const o = a.o, m = meta(o.exam);
+    if (o.status === 'in_progress' && Date.now() <= o.deadline + GRACE_MS && r.answers) {
+      o.answers = cleanAnswers(r.answers, m); putAttempt(a, m);
+    }
+    return { attempt: pub(o, m, true) };
+  },
+  violation(r) {
+    const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
+    const o = a.o, m = meta(o.exam);
+    if (o.status !== 'in_progress') return { attempt: pub(o, m, true) };
+    if (r.answers && Date.now() <= o.deadline + GRACE_MS) o.answers = cleanAnswers(r.answers, m);
+    o.violations.push({ t: Date.now(), reason: clean(r.reason, 120) || 'Left the exam window' });
+    if (o.warn < m.warnings) o.warn++;
+    else { o.status = 'kicked'; o.endMs = Date.now(); }
+    putAttempt(a, m);
+    return { attempt: pub(o, m, true) };
+  },
+  submit(r) {
+    const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
+    const o = a.o, m = meta(o.exam);
+    if (o.status === 'in_progress') {
+      const now = Date.now();
+      if (r.answers && now <= o.deadline + GRACE_MS) o.answers = cleanAnswers(r.answers, m);
+      o.status = (r.reason === 'timeup' || now > o.deadline + 60000) ? 'timeup' : 'submitted';
+      o.endMs = now;
+      putAttempt(a, m);
+    }
+    return { attempt: pub(o, m, true) };
+  },
+  status(r) {
+    const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
+    return { attempt: pub(a.o, meta(a.o.exam)) };
+  },
+  continueExam(r) {
+    const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
+    const m = meta(a.o.exam);
+    if (a.o.status === 'unlocked') { a.o.status = 'in_progress'; putAttempt(a, m); }
+    return { attempt: pub(a.o, m) };
+  }
+};
+
+/* ------------------------------------------------------------------ attempts */
+function getAttempt(id) {
+  if (!id) return null;
+  const sh = tab(TAB.RESULTS, RES_COLS);
+  const row = findRow(sh, R.id, String(id));
+  if (!row) return null;
+  return { sh: sh, row: row, o: fromRow(sh.getRange(row, 1, 1, RES_COLS.length).getValues()[0]) };
+}
+function putAttempt(a, m) { a.o.updated = Date.now(); a.sh.getRange(a.row, 1, 1, RES_COLS.length).setValues([toRow(a.o, m)]); }
+function fromRow(v) {
+  return { id: String(v[R.id]), exam: String(v[R.exam]), name: uncell(v[R.name]), cls: uncell(v[R.cls]), status: String(v[R.status]),
+    answers: parse(v[R.answers], {}), violations: parse(v[R.viol], []), sa: parse(v[R.sa], {}), forgiven: v[R.forgiven] === 'yes',
+    warn: +v[R.warn] || 0, deadline: +v[R.deadline] || 0, updated: +v[R.updated] || 0, key: String(v[R.key]),
+    startMs: +v[R.startMs] || 0, endMs: v[R.endMs] === '' ? '' : (+v[R.endMs] || '') };
+}
+function toRow(o, m) {
+  const s = score(o, m);
+  const fail = o.status === 'kicked' && !o.forgiven;
+  const result = fail ? 'FAIL (left window)' : (s.max ? Math.round(s.total / s.max * 1000) / 10 + '%' : '');
+  const row = [];
+  row[R.id] = o.id; row[R.exam] = o.exam; row[R.name] = cell(o.name); row[R.cls] = cell(o.cls); row[R.status] = o.status;
+  row[R.score] = fail ? 0 : s.total; row[R.max] = s.max; row[R.result] = result; row[R.left] = o.violations.length;
+  row[R.started] = stamp(o.startMs); row[R.ended] = o.endMs ? stamp(o.endMs) : ''; row[R.deadline] = String(o.deadline);
+  row[R.updated] = String(o.updated); row[R.answers] = JSON.stringify(o.answers); row[R.viol] = JSON.stringify(o.violations);
+  row[R.sa] = JSON.stringify(o.sa); row[R.forgiven] = o.forgiven ? 'yes' : 'no'; row[R.warn] = o.warn; row[R.key] = cell(o.key);
+  row[R.startMs] = String(o.startMs); row[R.endMs] = o.endMs ? String(o.endMs) : '';
+  return row;
+}
+function score(o, m) {
+  let auto = 0, sa = 0, max = 0;
+  m.questions.forEach(q => {
+    max += q.points;
+    if (q.type === 'sa') { if (o.sa[q.id] != null) sa += +o.sa[q.id] || 0; }
+    else if (o.answers[q.id] != null && o.answers[q.id] === q.correct) auto += q.points;
+  });
+  return { total: auto + sa, max: max };
+}
+function pub(o, m, short) {
+  const p = { id: o.id, status: o.status, deadline: o.deadline, warningsUsed: o.warn, warnings: m.warnings, name: o.name, cls: o.cls };
+  if (!short) p.answers = o.answers;
+  return p;
+}
+function cleanAnswers(ans, m) {
+  const out = {};
+  m.questions.forEach(q => {
+    if (!(q.id in ans)) return;
+    const v = ans[q.id];
+    if (q.type === 'sa') { if (v != null && String(v).trim()) out[q.id] = String(v).slice(0, 2000); }
+    else { const n = parseInt(v, 10); if (n >= 0 && n < q.n) out[q.id] = n; }
+  });
+  return out;
+}
+function rescoreExam(code) {
+  const m = meta(code); const sh = tab(TAB.RESULTS, RES_COLS);
+  const all = rows(TAB.RESULTS, RES_COLS);
+  all.forEach((v, i) => { if (String(v[R.exam]) === code) sh.getRange(i + 2, 1, 1, RES_COLS.length).setValues([toRow(fromRow(v), m)]); });
+}
+
+/* ------------------------------------------------------------------ exams */
+function loadExam(code) { const s = getBlob('exam:' + String(code).toUpperCase()); return s ? JSON.parse(s) : null; }
+function meta(code) {
+  const c = CacheService.getScriptCache(), k = 'meta:' + code, s = c.get(k);
+  if (s) return JSON.parse(s);
+  const ex = loadExam(code); if (!ex) throw new Error('Exam not found');
+  const m = { code: code, minutes: +ex.minutes || 60, warnings: +ex.warnings || 0,
+    questions: ex.questions.map(q => ({ id: q.id, type: q.type, points: +q.points || 0, correct: q.correct, n: (q.options || []).length })) };
+  try { c.put(k, JSON.stringify(m), 21600); } catch (x) {}
+  return m;
+}
+function newCode() {
+  const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', sh = tab(TAB.EXAMS, EXAM_COLS);
+  for (;;) { let c = ''; for (let i = 0; i < 6; i++) c += A.charAt(Math.floor(Math.random() * A.length)); if (!findRow(sh, 0, c)) return c; }
+}
+
+/* ------------------------------------------------------------------ storage helpers */
+function tab(name, cols) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function rows(name, cols) { const sh = tab(name, cols), n = sh.getLastRow(); return n < 2 ? [] : sh.getRange(2, 1, n - 1, cols.length).getValues(); }
+function findRow(sh, col, value) {
+  const n = sh.getLastRow(); if (n < 2) return 0;
+  const v = sh.getRange(2, col + 1, n - 1, 1).getValues();
+  for (let i = 0; i < v.length; i++) if (String(v[i][0]) === String(value) || uncell(v[i][0]) === String(value)) return i + 2;
+  return 0;
+}
+const CHUNK = 40000;
+function putBlob(key, str) {
+  deleteBlob(key);
+  const sh = tab(TAB.DATA, ['Key', 'Part', 'Data']);
+  const out = [];
+  for (let i = 0; i < str.length || i === 0; i += CHUNK) out.push([key, String(out.length), '~' + str.slice(i, i + CHUNK)]);
+  sh.getRange(sh.getLastRow() + 1, 1, out.length, 3).setValues(out);
+}
+function getBlob(key) {
+  const v = rows(TAB.DATA, ['Key', 'Part', 'Data']).filter(r => r[0] === key).sort((a, b) => +a[1] - +b[1]);
+  return v.length ? v.map(r => String(r[2]).slice(1)).join('') : null;
+}
+function deleteBlob(key) {
+  const sh = tab(TAB.DATA, ['Key', 'Part', 'Data']), v = rows(TAB.DATA, ['Key', 'Part', 'Data']);
+  for (let i = v.length - 1; i >= 0; i--) if (v[i][0] === key) sh.deleteRow(i + 2);
+}
+function props() { return PropertiesService.getScriptProperties(); }
+function auth(r) {
+  const h = props().getProperty('PW');
+  if (!h) throw new Error('NO_PASSWORD');
+  if (!r.pw || hash(r.pw) !== h) throw new Error('Wrong password.');
+}
+function hash(pw) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(pw) + '|exam-server', Utilities.Charset.UTF_8)); }
+function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function parse(s, d) { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } }
+function clean(s, n) { return String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n); }
+function norm(s) { return clean(s, 80).toLowerCase(); }
+function cell(s) { s = String(s == null ? '' : s); return /^[=+\-@]/.test(s) ? "'" + s : s; }
+function uncell(s) { s = String(s == null ? '' : s); return s.charAt(0) === "'" && /^[=+\-@]/.test(s.slice(1)) ? s.slice(1) : s; }
+function stamp(ms) { return ms ? Utilities.formatDate(new Date(+ms), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss') : ''; }
+
+/** Run this once from the editor (select "authorize" above and press Run) if Google asks for permission. */
+function authorize() { tab(TAB.EXAMS, EXAM_COLS); tab(TAB.RESULTS, RES_COLS); tab(TAB.DATA, ['Key', 'Part', 'Data']); }

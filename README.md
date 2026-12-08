@@ -1,0 +1,65 @@
+# Online Exam — setup guide
+
+You only do this once (about 15 minutes). After that, you make every exam from the teacher page.
+
+**What you need:** a Google account (for the results sheet) and a free GitHub account (for the website).
+
+---
+
+## Part 1 — Make the results sheet (Google)
+
+1. Go to **sheets.google.com** and create a new blank spreadsheet. Name it **Exam Results**.
+2. In the menu, click **Extensions → Apps Script**.
+3. Delete everything in the code box. Open the file **Code.gs** from this folder, copy all of it, and paste it in. Click the **Save** icon (💾).
+4. Click **Deploy → New deployment**.
+   - Click the gear ⚙ next to "Select type" and choose **Web app**.
+   - Execute as: **Me**
+   - Who has access: **Anyone**
+   - Click **Deploy**.
+5. Google asks for permission. Click **Authorize access** and choose your account. If you see "Google hasn't verified this app", click **Advanced → Go to (project name) (unsafe)**. This is your own script, so it is safe.
+6. Copy the **Web app URL**. It looks like `https://script.google.com/macros/s/AKfy…/exec`. You need it in Part 2.
+
+## Part 2 — Put the website online (GitHub Pages)
+
+1. Sign in at **github.com** (or create a free account).
+2. Click **+ → New repository**. Name it `exam`, choose **Public**, and click **Create repository**.
+3. Click **uploading an existing file**. Drag in these files: `index.html`, `teacher.html`, `style.css`, `common.js`, `config.js` (you don't need to upload Code.gs or this guide). Click **Commit changes**.
+4. Click **config.js** in the list, then the ✏️ pencil icon. Paste your Web app URL between the quotes:
+   `window.EXAM_SERVER = "https://script.google.com/macros/s/AKfy…/exec";`
+   Click **Commit changes**.
+5. Go to **Settings → Pages**. Under "Branch", choose **main** and **/ (root)**, then click **Save**.
+6. Wait 1–2 minutes. Your site is at:
+   - Students: `https://YOUR-USERNAME.github.io/exam/`
+   - Teacher: `https://YOUR-USERNAME.github.io/exam/teacher.html`
+
+## Part 3 — First login
+
+1. Open the teacher page. Type the password you want to use and click **Log in**. You'll be asked to type it twice. **Never share it with students.**
+2. Click **+ New exam**, add your questions, and click **Save exam**. You get an **exam code** (for example `AS77TH`).
+
+---
+
+## On exam day
+
+1. On each lab computer, open the **student link** in **Chrome or Edge**.
+2. In the teacher page, open the exam (**Closed → click to open**) and write the code on the board.
+3. Students type the code and their name, then press **Start exam**. The exam goes full screen.
+4. Watch the **Results** page. It updates every 10 seconds: who is working, who finished, and who was kicked out.
+5. When everyone is done, **close** the exam so nobody can start it later.
+
+**If a student is kicked out by accident** (for example, a pop-up appeared), open their row in Results and click **Let student continue**. Their screen unlocks by itself within a few seconds. If their computer crashed, they can go to another computer and type the same code and name.
+
+**To let a student start over completely**, click **Delete attempt** in their row.
+
+## Good to know
+
+- Students' answers are saved online while they work, so nothing is lost if a computer freezes.
+- The correct answers never leave your Google Sheet. Students cannot find them in the web page.
+- Students can only start an exam while it is **open**. Keep it closed until the exam begins, and close it afterwards. This also stops students from seeing the questions early.
+- Each name can only take an exam once (unless you delete the attempt).
+- Keep pictures small and few (a few per exam is fine). Many big pictures make the exam slower to load.
+- A web page cannot physically block Alt+Tab or Ctrl+Alt+Del. It detects the moment a student leaves and ends their exam. Keep watching the room. For a complete lockdown, you can open the student link inside the free **Safe Exam Browser**.
+
+## If you change Code.gs later
+
+In Apps Script, click **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. The URL stays the same.
