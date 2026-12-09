@@ -11,9 +11,12 @@ const TAB = { EXAMS: 'Exams', RESULTS: 'Results', DATA: 'Data (do not edit)' };
 const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated'];
 const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Score', 'Max', 'Result', 'Times left window',
   'Started', 'Ended', 'Deadline ms', 'Updated ms', 'Answers', 'Violations', 'Short answer points', 'Forgiven',
-  'Warnings used', 'Name key', 'Start ms', 'End ms'];
+  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number'];
 const R = { id: 0, exam: 1, name: 2, cls: 3, status: 4, score: 5, max: 6, result: 7, left: 8, started: 9, ended: 10,
-  deadline: 11, updated: 12, answers: 13, viol: 14, sa: 15, forgiven: 16, warn: 17, key: 18, startMs: 19, endMs: 20 };
+  deadline: 11, updated: 12, answers: 13, viol: 14, sa: 15, forgiven: 16, warn: 17, key: 18, startMs: 19, endMs: 20,
+  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25 };
+const AWAY_MS = 15000;   // a silence longer than this counts as a power/internet cut (the timer is paused for it)
+const ONLINE_MS = 45000; // an attempt heard from within this time is still open on its computer
 const GRACE_MS = 120000; // answers are still accepted 2 minutes after the deadline (slow networks)
 
 /* ------------------------------------------------------------------ entry points */
@@ -42,7 +45,7 @@ function doPost(e) {
 }
 
 const WRITES = ['setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
-  'start', 'save', 'violation', 'submit', 'continueExam'];
+  'start', 'save', 'violation', 'submit', 'continueExam', 'resume'];
 
 /* ------------------------------------------------------------------ API */
 const API = {
@@ -142,7 +145,7 @@ const API = {
       const base = Math.max(o.deadline, Date.now());
       o.deadline = extra ? base + extra : o.deadline;
       if (o.deadline <= Date.now() + 15000) throw new Error('Time is over. Add extra minutes to let the student continue.');
-      o.status = 'unlocked'; o.endMs = '';
+      o.status = 'unlocked'; o.endMs = ''; o.lastSeen = Date.now();
     }
     putAttempt(a, m);
     return { attempt: o };
@@ -177,20 +180,32 @@ const API = {
     const existingRow = findRow(rs, R.key, key);
     if (existingRow) {
       const a = getAttempt(String(rs.getRange(existingRow, 1).getValue()));
-      if (a.o.status === 'unlocked') { a.o.status = 'in_progress'; putAttempt(a, m); return { attempt: pub(a.o, m) }; }
-      throw new Error('An exam with this name was already started. Raise your hand and ask your teacher.');
+      const o = a.o;
+      if (o.status === 'unlocked') { o.status = 'in_progress'; o.lastSeen = Date.now(); putAttempt(a, m); return { attempt: pub(o, m), resumed: true }; }
+      if (o.status === 'in_progress') {
+        // Coming back after a power cut, possibly on another computer.
+        if (Date.now() - (o.lastSeen || o.updated) < ONLINE_MS)
+          throw new Error('This exam is still open on another computer. If that computer stopped working, wait 1 minute and try again, or ask your teacher.');
+        comeBack(o); putAttempt(a, m);
+        return { attempt: pub(o, m), resumed: true };
+      }
+      if (o.status === 'kicked') throw new Error('Your exam was ended because you left the exam window. Ask your teacher.');
+      throw new Error('You already finished this exam.');
     }
     const now = Date.now();
     const o = { id: Utilities.getUuid(), exam: code, name: name, cls: cls, status: 'in_progress', answers: {}, violations: [],
-      sa: {}, forgiven: false, warn: 0, startMs: now, endMs: '', deadline: now + m.minutes * 60000, updated: now, key: key };
+      sa: {}, forgiven: false, warn: 0, startMs: now, endMs: '', deadline: now + m.minutes * 60000, updated: now, key: key,
+      cur: 0, lastSeen: now, reconn: 0, ver: 0, layout: cleanLayout(r.layout, m) };
     rs.getRange(rs.getLastRow() + 1, 1, 1, RES_COLS.length).setValues([toRow(o, m)]);
     return { attempt: pub(o, m) };
   },
   save(r) {
     const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
     const o = a.o, m = meta(o.exam);
-    if (o.status === 'in_progress' && Date.now() <= o.deadline + GRACE_MS && r.answers) {
-      o.answers = cleanAnswers(r.answers, m); putAttempt(a, m);
+    if (o.status === 'in_progress') {
+      takeAnswers(o, r, m);
+      o.lastSeen = Date.now();
+      putAttempt(a, m);
     }
     return { attempt: pub(o, m, true) };
   },
@@ -198,7 +213,8 @@ const API = {
     const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
     const o = a.o, m = meta(o.exam);
     if (o.status !== 'in_progress') return { attempt: pub(o, m, true) };
-    if (r.answers && Date.now() <= o.deadline + GRACE_MS) o.answers = cleanAnswers(r.answers, m);
+    takeAnswers(o, r, m);
+    o.lastSeen = Date.now();
     o.violations.push({ t: Date.now(), reason: clean(r.reason, 120) || 'Left the exam window' });
     if (o.warn < m.warnings) o.warn++;
     else { o.status = 'kicked'; o.endMs = Date.now(); }
@@ -209,10 +225,11 @@ const API = {
     const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
     const o = a.o, m = meta(o.exam);
     if (o.status === 'in_progress') {
-      const now = Date.now();
-      if (r.answers && now <= o.deadline + GRACE_MS) o.answers = cleanAnswers(r.answers, m);
-      o.status = (r.reason === 'timeup' || now > o.deadline + 60000) ? 'timeup' : 'submitted';
-      o.endMs = now;
+      const now = Date.now(), at = sentAt(r);
+      takeAnswers(o, r, m);
+      o.status = (r.reason === 'timeup' || at > o.deadline + 60000) ? 'timeup' : 'submitted';
+      o.endMs = Math.min(now, Math.max(at, o.startMs));
+      o.lastSeen = now;
       putAttempt(a, m);
     }
     return { attempt: pub(o, m, true) };
@@ -224,25 +241,69 @@ const API = {
   continueExam(r) {
     const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
     const m = meta(a.o.exam);
-    if (a.o.status === 'unlocked') { a.o.status = 'in_progress'; putAttempt(a, m); }
+    if (a.o.status === 'unlocked') { a.o.status = 'in_progress'; a.o.lastSeen = Date.now(); putAttempt(a, m); }
     return { attempt: pub(a.o, m) };
+  },
+  /* The same computer opens the exam again (after a power cut, a crash or a restart). */
+  resume(r) {
+    const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
+    const o = a.o, m = meta(o.exam);
+    if (o.status === 'in_progress') { comeBack(o); putAttempt(a, m); }
+    else if (o.status === 'unlocked') { o.status = 'in_progress'; o.lastSeen = Date.now(); putAttempt(a, m); }
+    return { attempt: pub(o, m) };
   }
 };
 
+/* Pause the clock for the time the student's computer was off or offline. */
+function comeBack(o) {
+  const now = Date.now(), seen = o.lastSeen || o.updated || now;
+  if (now - seen > AWAY_MS) {
+    const left = o.deadline - seen;
+    o.reconn = (o.reconn || 0) + 1;
+    if (left <= 0) { o.status = 'timeup'; o.endMs = seen; }
+    else o.deadline = now + left;
+  }
+  o.lastSeen = now;
+}
+/* When the student's computer says it saved this (an answer saved offline is sent later). */
+function takeAnswers(o, r, m) {
+  const ver = r.ver == null ? null : (+r.ver || 0);
+  if (ver != null && ver < (o.ver || 0)) return false;           // an older copy: ignore it
+  if (r.answers && inTime(o, r)) o.answers = cleanAnswers(r.answers, m);
+  if (r.cur != null) o.cur = Math.max(0, parseInt(r.cur, 10) || 0);
+  if (ver != null) o.ver = ver;
+  return true;
+}
+function sentAt(r) { const now = Date.now(), at = +r.at || now; return Math.min(now, at); }
+function inTime(o, r) { return sentAt(r) <= o.deadline + GRACE_MS; }
+function cleanLayout(l, m) {
+  if (!l || !Array.isArray(l.order)) return null;
+  const ids = {}; m.questions.forEach(q => { ids[q.id] = q; });
+  const order = l.order.filter(id => ids[id]);
+  if (order.length !== m.questions.length) return null;
+  const opt = {};
+  Object.keys(l.optOrder || {}).forEach(id => { const q = ids[id], v = l.optOrder[id];
+    if (q && Array.isArray(v) && v.length === q.n) opt[id] = v.map(x => parseInt(x, 10) || 0); });
+  return { order: order, optOrder: opt };
+}
+
 /* ------------------------------------------------------------------ attempts */
 function getAttempt(id) {
+  /* returns {sh,row,o}; o.reconn mirrors o.reconnects so it is written back */
   if (!id) return null;
   const sh = tab(TAB.RESULTS, RES_COLS);
   const row = findRow(sh, R.id, String(id));
   if (!row) return null;
-  return { sh: sh, row: row, o: fromRow(sh.getRange(row, 1, 1, RES_COLS.length).getValues()[0]) };
+  const o = fromRow(sh.getRange(row, 1, 1, RES_COLS.length).getValues()[0]); o.reconn = o.reconnects;
+  return { sh: sh, row: row, o: o };
 }
 function putAttempt(a, m) { a.o.updated = Date.now(); a.sh.getRange(a.row, 1, 1, RES_COLS.length).setValues([toRow(a.o, m)]); }
 function fromRow(v) {
   return { id: String(v[R.id]), exam: String(v[R.exam]), name: uncell(v[R.name]), cls: uncell(v[R.cls]), status: String(v[R.status]),
     answers: parse(v[R.answers], {}), violations: parse(v[R.viol], []), sa: parse(v[R.sa], {}), forgiven: v[R.forgiven] === 'yes',
     warn: +v[R.warn] || 0, deadline: +v[R.deadline] || 0, updated: +v[R.updated] || 0, key: String(v[R.key]),
-    startMs: +v[R.startMs] || 0, endMs: v[R.endMs] === '' ? '' : (+v[R.endMs] || '') };
+    startMs: +v[R.startMs] || 0, endMs: v[R.endMs] === '' ? '' : (+v[R.endMs] || ''),
+    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0 };
 }
 function toRow(o, m) {
   const s = score(o, m);
@@ -255,6 +316,8 @@ function toRow(o, m) {
   row[R.updated] = String(o.updated); row[R.answers] = JSON.stringify(o.answers); row[R.viol] = JSON.stringify(o.violations);
   row[R.sa] = JSON.stringify(o.sa); row[R.forgiven] = o.forgiven ? 'yes' : 'no'; row[R.warn] = o.warn; row[R.key] = cell(o.key);
   row[R.startMs] = String(o.startMs); row[R.endMs] = o.endMs ? String(o.endMs) : '';
+  row[R.cur] = String(o.cur || 0); row[R.lastSeen] = String(o.lastSeen || ''); row[R.reconn] = String(o.reconn != null ? o.reconn : (o.reconnects || 0));
+  row[R.layout] = o.layout ? JSON.stringify(o.layout) : ''; row[R.ver] = String(o.ver || 0);
   return row;
 }
 function score(o, m) {
@@ -267,8 +330,8 @@ function score(o, m) {
   return { total: auto + sa, max: max };
 }
 function pub(o, m, short) {
-  const p = { id: o.id, status: o.status, deadline: o.deadline, warningsUsed: o.warn, warnings: m.warnings, name: o.name, cls: o.cls };
-  if (!short) p.answers = o.answers;
+  const p = { id: o.id, status: o.status, deadline: o.deadline, warningsUsed: o.warn, warnings: m.warnings, name: o.name, cls: o.cls, ver: o.ver || 0 };
+  if (!short) { p.answers = o.answers; p.cur = o.cur || 0; p.layout = o.layout || null; }
   return p;
 }
 function cleanAnswers(ans, m) {
@@ -312,6 +375,9 @@ function tab(name, cols) {
     sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@');
     sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
     sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < cols.length) {
+    sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@');
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
   }
   return sh;
 }

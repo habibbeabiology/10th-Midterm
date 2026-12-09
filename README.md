@@ -47,13 +47,16 @@ You only do this once (about 15 minutes). After that, you make every exam from t
 4. Watch the **Results** page. It updates every 10 seconds: who is working, who finished, and who was kicked out.
 5. When everyone is done, **close** the exam so nobody can start it later.
 
+**If the power goes out**, nobody fails. When it comes back, students open the student link again. On the same computer they simply press **Continue exam**; on another computer they type the same code and name.
+
 **If a student is kicked out by accident** (for example, a pop-up appeared), open their row in Results and click **Let student continue**. Their screen unlocks by itself within a few seconds. If their computer crashed, they can go to another computer and type the same code and name.
 
 **To let a student start over completely**, click **Delete attempt** in their row.
 
 ## Good to know
 
-- Students' answers are saved online while they work, so nothing is lost if a computer freezes.
+- **Power or internet cuts:** every answer is saved on the computer and online as soon as the student clicks it, and again on every Next/Back. If the internet drops, students keep working and the answers are sent when it comes back. If the power goes out, the student opens the student link again (same computer or another one), types the same code and name, and continues from the same question. The time the computer was off is not counted. The Results page shows "No connection" for computers that went quiet, and how many times each student came back.
+- If a computer is broken and the student moves to another one, they may need to wait 1 minute before logging in again (this stops two computers using the same name at once).
 - The correct answers never leave your Google Sheet. Students cannot find them in the web page.
 - Students can only start an exam while it is **open**. Keep it closed until the exam begins, and close it afterwards. This also stops students from seeing the questions early.
 - Each name can only take an exam once (unless you delete the attempt).

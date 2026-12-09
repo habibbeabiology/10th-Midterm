@@ -32,13 +32,13 @@ var U={h:h,
   offset:0,
   now:function(){return Date.now()+U.offset;},
   /* Calls the Google Apps Script server. Server errors have err.server=true; network problems do not. */
-  api:function(action,data,url){
+  api:function(action,data,url,opts){
     url=url||U.serverUrl();
     if(!url)return Promise.reject(Object.assign(new Error('The exam server address is not set up yet.'),{server:true}));
     var body=Object.assign({action:action},data||{});
     var ctl=typeof AbortController!=='undefined'?new AbortController():null;
     var t=setTimeout(function(){if(ctl)ctl.abort();},30000);
-    return fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl?ctl.signal:undefined,redirect:'follow'})
+    return fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl?ctl.signal:undefined,redirect:'follow',keepalive:!!(opts&&opts.keepalive)})
       .then(function(r){return r.json();})
       .then(function(j){clearTimeout(t);if(j&&j.now)U.offset=j.now-Date.now();
         if(!j||!j.ok){var e=new Error((j&&j.error)||'Server error');e.server=!(j&&j.busy);throw e;}return j;},

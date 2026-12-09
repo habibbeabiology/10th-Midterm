@@ -202,7 +202,11 @@ function keyOf(q){return q.correct;}
 function scoreOf(a){var auto=0,sa=0,max=0,pending=0;res.exam.questions.forEach(function(q){var p=+q.points||0;max+=p;
   if(q.type==='sa'){var v=a.sa[q.id];if(v==null||v==='')pending++;else sa+=+v||0;}else if(a.answers[q.id]!=null&&a.answers[q.id]===keyOf(q))auto+=p;});
   return{total:auto+sa,max:max,pending:pending};}
-function liveStatus(a){if(a.status==='in_progress'&&U.now()>a.deadline+120000)return['Did not submit','bad'];return STATUS[a.status]||[a.status,''];}
+function liveStatus(a){
+  if(a.status==='in_progress'){var gone=U.now()-(a.lastSeen||a.updated||0);
+    if(gone>60000)return['No connection · last seen '+Math.round(gone/60000)+' min ago','bad'];
+    if(U.now()>a.deadline+120000)return['Did not submit','bad'];}
+  return STATUS[a.status]||[a.status,''];}
 function resultsView(){
   var w=h('div',{class:'wrap',style:'max-width:1150px'}),ex=res.exam,list=res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);});
   var c={taking:0,done:0,kicked:0};list.forEach(function(a){if(a.status==='kicked')c.kicked++;else if(a.status==='submitted'||a.status==='timeup')c.done++;else c.taking++;});
@@ -218,7 +222,7 @@ function resultsView(){
   list.forEach(function(a){var st=liveStatus(a),s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven;
     var scoreCell=fail?h('span',{class:'wrong'},'FAIL'):h('span',null,s.total+' / '+s.max,s.pending?h('div',{class:'small muted'},s.pending+' to grade'):null);
     tb.appendChild(h('tr',null,h('td',{'data-l':'Student'},h('b',{dir:'auto'},a.name),h('div',{class:'small muted',dir:'auto'},a.cls||'')),
-      h('td',null,h('span',{class:'badge '+st[1]},st[0]),a.status==='in_progress'?h('div',{class:'small muted'},U.fmtLeft(a.deadline-U.now())+' left'):null,a.forgiven?h('div',{class:'small muted'},'Forgiven'):null),
+      h('td',null,h('span',{class:'badge '+st[1]},st[0]),a.status==='in_progress'?h('div',{class:'small muted'},U.fmtLeft(a.deadline-U.now())+' left · question '+((a.cur||0)+1)):null,a.reconnects?h('div',{class:'small muted'},'Came back after a cut '+a.reconnects+'×'):null,a.forgiven?h('div',{class:'small muted'},'Forgiven'):null),
       h('td',null,scoreCell),h('td',null,fail?'0%':(s.max?Math.round(s.total/s.max*1000)/10+'%':'')),
       h('td',null,a.violations.length?h('span',{class:'wrong'},a.violations.length+'×'):'0'),
       h('td',{class:'small muted'},U.clock(a.startMs)+' → '+(a.endMs?U.clock(a.endMs):'…')),
@@ -248,9 +252,9 @@ function detail(a){
     d.appendChild(row);});
   return d;
 }
-function exportCSV(){var rows=[['Name','Class','Status','Score','Max','Percent','Short answers not graded','Times left window','Started','Ended']];
+function exportCSV(){var rows=[['Name','Class','Status','Score','Max','Percent','Short answers not graded','Times left window','Came back after cut','Started','Ended']];
   res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(a){var s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven;
-    rows.push([a.name,a.cls||'',fail?'FAIL - left window':liveStatus(a)[0],fail?0:s.total,s.max,fail?0:(s.max?Math.round(s.total/s.max*1000)/10:''),s.pending,a.violations.length,a.startMs?new Date(a.startMs).toLocaleString():'',a.endMs?new Date(a.endMs).toLocaleString():'']);});
+    rows.push([a.name,a.cls||'',fail?'FAIL - left window':liveStatus(a)[0],fail?0:s.total,s.max,fail?0:(s.max?Math.round(s.total/s.max*1000)/10:''),s.pending,a.violations.length,a.reconnects||0,a.startMs?new Date(a.startMs).toLocaleString():'',a.endMs?new Date(a.endMs).toLocaleString():'']);});
   var csv='﻿'+rows.map(function(r){return r.map(function(c){c=String(c);if(/^[=+\-@]/.test(c))c="'"+c;return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(',');}).join('\r\n');
   U.download(U.safeName(res.exam.title)+' - grades.csv',csv,'text/csv');}
 
