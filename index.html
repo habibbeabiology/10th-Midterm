@@ -65,6 +65,7 @@ function applyServer(a){if(!a||!L)return;
   if(a.status==='timeup'&&L.phase==='exam'){L.phase='done';L.status='timeup';save();exitFS();render();}
   if(a.deadline&&a.deadline!==L.deadline){L.deadline=a.deadline;save();}}
 function adopt(a){if(a&&a.answers&&(a.ver||0)>(L.ver||0)){L.answers=a.answers;L.cur=Math.min(a.cur||0,L.order.length-1);L.ver=a.ver;save();return true;}return false;}
+function plain(m){return String(m||'').replace(/^(REJOIN_CODE|WRONG_CODE):\s*/,'');}
 function removed(){exitFS();clearLocal();U.closeOverlays();render();U.alertBox('Your exam was reset','Your teacher removed this attempt. You can start again if your teacher tells you to.');}
 
 /* ---------- leaving the window (on purpose) ---------- */
@@ -112,20 +113,32 @@ function showWarning(reason){warnOpen=true;U.closeOverlays();var left=(E.warning
 function pollLocked(){clearInterval(pollId);pollId=setInterval(function(){if(!L||L.phase!=='locked'){clearInterval(pollId);return;}
   U.api('status',{id:L.id}).then(function(j){var a=j.attempt;if(a.status==='unlocked'&&L.phase==='locked'){L.phase='paused';L.deadline=a.deadline;if(a.answers)L.answers=Object.assign({},a.answers,L.answers);save();render();startTimer();}},
     function(e){if(e.message==='NOT_FOUND'){clearInterval(pollId);removed();}});},6000);}
-/* Back after a power cut / crash on THIS computer: continue from the saved question, clock paused for the time it was off. */
-function resumeHere(btn,msg){
-  enterFS().then(function(){
-    var left=L.deadline-(L.lastTick||U.now());
-    if(L.lastTick&&U.now()-L.lastTick>15000)L.deadline=U.now()+Math.max(0,left);
-    L.lastTick=U.now();L.phase='exam';lastV=Date.now()-1200;save();
-    if(L.deadline<=U.now()){finish('timeup');return;}
-    render();startTimer();
-    (function ask(){U.api('resume',{id:L.id}).then(function(j){var a=j.attempt;setNet('ok');
-        if(a.status==='kicked'){lockLocal(L.kickReason||'You left the exam window');return;}
-        if(a.status==='submitted'||a.status==='timeup'){L.phase='done';L.status=a.status;save();exitFS();render();return;}
-        L.deadline=a.deadline;if(adopt(a))render();save();dirty=true;flush();},
-      function(e){if(e.message==='NOT_FOUND'){removed();return;}if(!e.server){setNet('off');setTimeout(ask,5000);}});})();
-  }).catch(function(){btn.disabled=false;msg.textContent='Could not go full screen. Click again.';});
+/* Back after a power cut / crash on THIS computer: the teacher gives a one-time rejoin code.
+   The clock stays paused (on the server) until the right code is typed. */
+var askT=null;
+function askRejoin(){   // tells the server this student wants to come back, so the code appears on the teacher's page
+  clearTimeout(askT);if(!L||L.phase!=='resume')return;
+  U.api('resume',{id:L.id}).then(function(j){handleBack(j.attempt);},function(e){
+    var m=document.getElementById('rjnet');
+    if(e.message==='NOT_FOUND'){removed();return;}
+    if(/^REJOIN_CODE/.test(e.message)){if(m)m.textContent='';return;}
+    if(!e.server){if(m)m.textContent='No internet connection yet. Your answers are safe on this computer. Waiting for the internet…';askT=setTimeout(askRejoin,5000);}});
+}
+function handleBack(a){  // the server let the student back in (or the exam is already over)
+  if(a.status==='kicked'){lockLocal(L.kickReason||'You left the exam window');return true;}
+  if(a.status==='submitted'||a.status==='timeup'){L.phase='done';L.status=a.status;save();exitFS();render();return true;}
+  if(a.status!=='in_progress')return false;
+  adopt(a);L.deadline=a.deadline;L.lastTick=U.now();L.phase='exam';lastV=Date.now()-1200;lastSave=Date.now();save();
+  render();startTimer();dirty=true;flush();return true;
+}
+function resumeHere(btn,msg,code){
+  enterFS().then(function(){return U.api('resume',{id:L.id,rejoinCode:code});}).then(function(j){
+    if(!handleBack(j.attempt)){exitFS();btn.disabled=false;}
+  }).catch(function(e){
+    exitFS();btn.disabled=false;
+    if(e.message==='NOT_FOUND'){removed();return;}
+    msg.textContent=e.network?'No internet connection. Your answers are safe. Try again when the internet is back.':(e.server||/^(REJOIN|WRONG)/.test(e.message))?plain(e.message):'Could not go full screen. Click again.';
+  });
 }
 
 /* ---------- screens ---------- */
@@ -149,26 +162,31 @@ function codeScreen(){
   setTimeout(function(){inp.focus();},30);
   return h('div',{class:'start'},h('div',{class:'card',style:'text-align:center'},h('h1',null,'Online Exam'),h('p',{class:'muted'},'Type the exam code your teacher gives you.'),
     h('div',{style:'max-width:320px;margin:20px auto'},inp),msg,btn,
-    h('p',{class:'small muted',style:'margin-top:26px'},'Power or internet cut during the exam? Open this page again and type the same code and the same name. Your answers are saved and you continue where you stopped.'),
+    h('p',{class:'small muted',style:'margin-top:26px'},'Power or internet cut during the exam? Open this page again and type the same code and the same name. Your answers are saved. Your teacher will give you a rejoin code to continue.'),
     U.serverUrl()?null:h('p',{class:'small',style:'color:var(--bad);margin-top:20px'},'Setup not finished: the server address is missing in config.js.')));
 }
 function startScreen(){
   var maxPts=E.questions.reduce(function(s,q){return s+(+q.points||0);},0),w=E.warnings||0;
   var name=h('input',{type:'text',dir:'auto',placeholder:'First and last name',maxlength:'60',style:'font-size:18px'}),cls=h('input',{type:'text',dir:'auto',placeholder:'e.g. 10B',maxlength:'30',style:'font-size:18px'});
   var agree=h('input',{type:'checkbox'}),msg=h('p',{style:'color:var(--bad);font-weight:600;min-height:1em'}),btn;
+  var rcode=h('input',{type:'text',inputmode:'numeric',maxlength:'4',placeholder:'4-digit code',autocomplete:'off',style:'font-size:22px;max-width:200px;letter-spacing:.2em'});
+  var rbox=h('div',{class:'rules',style:'display:none;background:var(--warn2);border-color:#f0d29a'},h('h3',{style:'color:var(--warn)'},'Welcome back!'),
+    h('p',{style:'margin:4px 0 10px'},'You already started this exam. Your answers are saved and your time is paused. Ask your teacher for your rejoin code and type it here:'),rcode);
   function go(){if(!name.value.trim()){msg.textContent='Please type your name.';name.focus();return;}if(!agree.checked){msg.textContent='Please tick “I understand the rules”.';return;}
     if(!(document.fullscreenEnabled||document.webkitFullscreenEnabled)){msg.textContent='This browser cannot go full screen. Please use Google Chrome or Microsoft Edge.';return;}
     btn.disabled=true;btn.textContent='Starting…';msg.textContent='';
     var order=E.questions.map(function(q){return q.id;});if(E.shuffleQ)order=shuffle(order);
     var optOrder={};E.questions.forEach(function(q){if(q.type==='mc'){var idx=q.options.map(function(_,i){return i;});optOrder[q.id]=E.shuffleO?shuffle(idx):idx;}});
-    enterFS().then(function(){return U.api('start',{code:E.code,name:name.value.trim(),cls:cls.value.trim(),layout:{order:order,optOrder:optOrder}});}).then(function(j){
+    enterFS().then(function(){return U.api('start',{code:E.code,name:name.value.trim(),cls:cls.value.trim(),layout:{order:order,optOrder:optOrder},rejoinCode:rcode.value.replace(/\D/g,'')});}).then(function(j){
       var a=j.attempt,lay=a.layout;
       if(lay&&lay.order&&lay.order.length===E.questions.length){order=lay.order;optOrder=Object.assign(optOrder,lay.optOrder||{});}
       L={id:a.id,code:E.code,exam:E,order:order,optOrder:optOrder,answers:a.answers||{},cur:Math.min(a.cur||0,order.length-1),ver:a.ver||0,deadline:a.deadline,lastTick:U.now(),warningsUsed:a.warningsUsed||0,phase:'exam',name:a.name,cls:a.cls};
       lastV=Date.now()-1200;lastSave=Date.now();save();render();startTimer();
       if(a.status==='timeup'){L.phase='done';L.status='timeup';save();exitFS();render();return;}
       if(j.resumed)U.alertBox('Welcome back, '+a.name,'Your saved answers were loaded. You continue from question '+(L.cur+1)+'. The time you were away was not counted.');
-    }).catch(function(e){exitFS();btn.disabled=false;btn.textContent='Start exam';msg.textContent=(e.server||e.network)?e.message:'Full screen could not start. Please use Google Chrome or Microsoft Edge.';});}
+    }).catch(function(e){exitFS();btn.disabled=false;btn.textContent='Start exam';
+      if(/^(REJOIN_CODE|WRONG_CODE)/.test(e.message)){rbox.style.display='';btn.textContent='Continue exam';msg.textContent=/^WRONG/.test(e.message)?plain(e.message):'';rcode.focus();return;}
+      msg.textContent=(e.server||e.network)?e.message:'Full screen could not start. Please use Google Chrome or Microsoft Edge.';});}
   btn=h('button',{class:'btn primary big',onclick:go},'Start exam');
   return h('div',{class:'start'},h('div',{class:'card'},
     h('h1',{dir:'auto'},E.title),
@@ -179,10 +197,10 @@ function startScreen(){
       h('li',null,'The exam opens in ',h('b',null,'full screen'),'.'),
       h('li',null,h('b',null,'Do NOT leave the exam window.'),' Do not switch tabs, open other programs, press Esc or the Windows key, or close the browser.'),
       w===0?h('li',null,'If you leave the exam window, ',h('b',null,'your exam ends immediately and you FAIL.')):h('li',null,'If you leave the exam window, you get a warning. You have ',h('b',null,w+' warning'+(w===1?'':'s')),'. After that, ',h('b',null,'your exam ends and you FAIL.')),
-      h('li',null,'Your answers are saved after every question. If the power or internet goes out, open this page again with the same code and name to continue.'),
+      h('li',null,'Your answers are saved after every question. If the power goes out, open this page again with the same code and name. To continue, you need a rejoin code from your teacher.'),
       h('li',null,'When the time ends, your answers are submitted automatically. When you finish, press ',h('b',null,'Submit exam'),'.'))),
     h('label',{class:'check',style:'font-size:17px;margin:10px 0 16px'},agree,'I understand the rules.'),
-    msg,h('div',{class:'row'},btn,h('span',{class:'spacer'}),h('button',{class:'btn',onclick:function(){E=null;render();}},'Different code'))));
+    rbox,msg,h('div',{class:'row'},btn,h('span',{class:'spacer'}),h('button',{class:'btn',onclick:function(){E=null;render();}},'Different code'))));
 }
 function answered(){return L.order.filter(function(id){var a=L.answers[id];return a!=null&&String(a).trim()!=='';}).length;}
 function qById(id){for(var i=0;i<E.questions.length;i++)if(E.questions[i].id===id)return E.questions[i];}
@@ -212,13 +230,18 @@ function submitModal(){var n=L.order.length,miss=[];L.order.forEach(function(id,
     if(miss.length)box.appendChild(h('p',{style:'color:var(--bad);font-weight:600'},'Not answered: '+miss.join(', ')));
     box.appendChild(h('p',{class:'muted'},'After you submit, you cannot change your answers.'));
     box.appendChild(h('div',{class:'row'},h('button',{class:'btn big',onclick:close},'Go back'),h('button',{class:'btn primary big',onclick:function(){close();finish('submitted');}},'Yes, submit')));});}
-function resumeScreen(){var msg=h('p',{style:'color:var(--bad)'}),btn;
-  var left=L.deadline-(L.lastTick||U.now());
-  btn=h('button',{class:'btn primary big',onclick:function(){btn.disabled=true;resumeHere(btn,msg);}},'Continue exam');
+function resumeScreen(){
+  var msg=h('p',{style:'color:var(--bad);font-weight:600;min-height:1.2em'}),btn;
+  var code=h('input',{type:'text',inputmode:'numeric',maxlength:'4',class:'codeinput',placeholder:'••••',autocomplete:'off',style:'max-width:220px;margin:0 auto;display:block'});
+  function go(){var c=code.value.replace(/\D/g,'');if(c.length!==4){msg.textContent='Type the 4-digit code from your teacher.';return;}btn.disabled=true;msg.textContent='';resumeHere(btn,msg,c);}
+  code.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
+  btn=h('button',{class:'btn primary big',onclick:go},'Continue exam');
+  setTimeout(function(){code.focus();askRejoin();},30);
   return h('div',{class:'endscreen'},h('div',{class:'box card'},h('div',{class:'bigicon'},'🔌'),h('h1',null,'Welcome back, '+L.name),
-    h('p',null,'Your answers are saved ('+answered()+' of '+L.order.length+' answered). You will continue from question '+(Math.min(L.cur,L.order.length-1)+1)+'.'),
-    h('p',null,'Time left: ',h('b',null,U.fmtLeft(left)),'. The time the computer was off is not counted.'),
-    h('p',{class:'small muted'},'The exam opens in full screen again. Remember: do not leave the exam window.'),btn,msg));}
+    h('p',null,'Your answers are saved ('+answered()+' of '+L.order.length+' answered). You will continue from question '+(Math.min(L.cur,L.order.length-1)+1)+'. Your time is paused.'),
+    h('p',null,h('b',null,'Raise your hand and ask your teacher for your rejoin code.')),
+    code,msg,btn,h('p',{id:'rjnet',class:'small muted',style:'margin-top:12px'}),
+    h('p',{class:'small muted'},'The exam opens in full screen again. Remember: do not leave the exam window.')));}
 function pausedScreen(){var msg=h('p',{style:'color:var(--bad)'});
   return h('div',{class:'endscreen'},h('div',{class:'box card'},h('div',{class:'bigicon'},'🔓'),h('h1',null,'You may continue'),h('p',null,'Your teacher allowed you to continue the exam. The timer is running.'),
     h('p',null,h('b',null,'Remember: do not leave the exam window again.')),

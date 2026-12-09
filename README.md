@@ -47,7 +47,7 @@ You only do this once (about 15 minutes). After that, you make every exam from t
 4. Watch the **Results** page. It updates every 10 seconds: who is working, who finished, and who was kicked out.
 5. When everyone is done, **close** the exam so nobody can start it later.
 
-**If the power goes out**, nobody fails. When it comes back, students open the student link again. On the same computer they simply press **Continue exam**; on another computer they type the same code and name.
+**If the power goes out**, nobody fails. When it comes back, students open the student link again (on another computer they type the same exam code and name). Their screen asks for a **rejoin code**. A yellow box appears at the top of your Results page with each waiting student's own 4-digit code. If the cut was real, tell the student their code. Each code works once, and the student's time stays paused until they type it. If you think a student left on purpose, don't give the code. You can then delete the attempt or leave it as it is.
 
 **If a student is kicked out by accident** (for example, a pop-up appeared), open their row in Results and click **Let student continue**. Their screen unlocks by itself within a few seconds. If their computer crashed, they can go to another computer and type the same code and name.
 
@@ -55,7 +55,7 @@ You only do this once (about 15 minutes). After that, you make every exam from t
 
 ## Good to know
 
-- **Power or internet cuts:** every answer is saved on the computer and online as soon as the student clicks it, and again on every Next/Back. If the internet drops, students keep working and the answers are sent when it comes back. If the power goes out, the student opens the student link again (same computer or another one), types the same code and name, and continues from the same question. The time the computer was off is not counted. The Results page shows "No connection" for computers that went quiet, and how many times each student came back.
+- **Power or internet cuts:** every answer is saved on the computer and online as soon as the student clicks it, and again on every Next/Back. If the internet drops, students keep working and the answers are sent when it comes back. If the power goes out, the student opens the student link again (same computer or another one) and continues from the same question after you give them their rejoin code. The time the computer was off is not counted. The Results page shows "No connection" for computers that went quiet, and how many times each student came back.
 - If a computer is broken and the student moves to another one, they may need to wait 1 minute before logging in again (this stops two computers using the same name at once).
 - The correct answers never leave your Google Sheet. Students cannot find them in the web page.
 - Students can only start an exam while it is **open**. Keep it closed until the exam begins, and close it afterwards. This also stops students from seeing the questions early.

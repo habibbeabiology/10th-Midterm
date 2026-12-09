@@ -195,14 +195,16 @@ function saveExam(e){
 
 /* ================= results ================= */
 var STATUS={in_progress:['Taking the exam','warn'],kicked:['Left window — FAIL','bad'],unlocked:['Allowed to continue','warn'],submitted:['Submitted','ok'],timeup:['Time ran out','ok']};
-function openResults(code){api('results',{code:code}).then(function(j){res=j;openRow={};go('results');resTimer=setInterval(refresh,10000);},fail);}
+function openResults(code){api('results',{code:code}).then(function(j){res=j;openRow={};go('results');resTimer=setInterval(refresh,6000);},fail);}
 function refresh(){if(view!=='results'||!res)return;var ae=document.activeElement;if(ae&&/INPUT|TEXTAREA/.test(ae.tagName))return;if(document.querySelector('.overlay'))return;
   api('results',{code:res.exam.code}).then(function(j){if(view!=='results')return;res=j;render();},function(){});}
 function keyOf(q){return q.correct;}
 function scoreOf(a){var auto=0,sa=0,max=0,pending=0;res.exam.questions.forEach(function(q){var p=+q.points||0;max+=p;
   if(q.type==='sa'){var v=a.sa[q.id];if(v==null||v==='')pending++;else sa+=+v||0;}else if(a.answers[q.id]!=null&&a.answers[q.id]===keyOf(q))auto+=p;});
   return{total:auto+sa,max:max,pending:pending};}
+function rejoinCode(a){return a.status==='in_progress'&&a.rejoin?String(a.rejoin).split(':')[0]:'';}
 function liveStatus(a){
+  if(rejoinCode(a))return['Waiting for rejoin code','warn'];
   if(a.status==='in_progress'){var gone=U.now()-(a.lastSeen||a.updated||0);
     if(gone>60000)return['No connection · last seen '+Math.round(gone/60000)+' min ago','bad'];
     if(U.now()>a.deadline+120000)return['Did not submit','bad'];}
@@ -214,15 +216,22 @@ function resultsView(){
     h('div',{class:'row'},h('h2',{style:'margin:0',dir:'auto'},ex.title),h('span',{class:'code'},ex.code),h('span',{class:'spacer'}),
       openToggle({code:ex.code,open:res.open},function(){render();})),
     h('div',{class:'stats'},h('div',{class:'stat'},h('b',null,list.length),'students'),h('div',{class:'stat'},h('b',null,c.taking),'taking now'),h('div',{class:'stat'},h('b',null,c.done),'finished'),h('div',{class:'stat',style:c.kicked?'background:var(--bad2);color:var(--bad)':''},h('b',null,c.kicked),'kicked out')),
-    h('div',{class:'row'},h('span',{class:'small muted'},'Updates by itself every 10 seconds.'),h('span',{class:'spacer'}),
+    h('div',{class:'row'},h('span',{class:'small muted'},'Updates by itself every few seconds.'),h('span',{class:'spacer'}),
       h('button',{class:'btn',onclick:function(){api('results',{code:ex.code}).then(function(j){res=j;render();},fail);}},'Refresh now'),
       h('button',{class:'btn',disabled:!list.length,onclick:exportCSV},'Download grades (CSV)'))));
+  var waiting=list.filter(rejoinCode);
+  if(waiting.length)w.appendChild(h('section',{class:'card',style:'background:var(--warn2);border-color:#f0d29a'},
+    h('h2',{style:'color:var(--warn)'},'⏸ '+waiting.length+' student'+(waiting.length===1?' wants':'s want')+' to rejoin'),
+    h('p',{style:'margin-top:0'},'They came back after a power or internet cut. If the cut was real, tell each student their code. Each code works once. Their time is paused until they type it.'),
+    h('table',null,h('tbody',null,waiting.map(function(a){return h('tr',null,h('td',null,h('b',{dir:'auto'},a.name),' ',h('span',{class:'muted small',dir:'auto'},a.cls||'')),
+      h('td',null,'answered '+Object.keys(a.answers||{}).length+' / '+ex.questions.length),
+      h('td',{style:'text-align:right'},h('span',{class:'code',style:'font-size:26px'},rejoinCode(a))));})))));
   if(!list.length){w.appendChild(h('div',{class:'card empty'},res.open?'No students have started yet. Students go to the student link and type code '+ex.code+'.':'The exam is closed. Click “Closed — click to open” when you are ready to start.'));return w;}
   var tb=h('tbody');
   list.forEach(function(a){var st=liveStatus(a),s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven;
     var scoreCell=fail?h('span',{class:'wrong'},'FAIL'):h('span',null,s.total+' / '+s.max,s.pending?h('div',{class:'small muted'},s.pending+' to grade'):null);
     tb.appendChild(h('tr',null,h('td',{'data-l':'Student'},h('b',{dir:'auto'},a.name),h('div',{class:'small muted',dir:'auto'},a.cls||'')),
-      h('td',null,h('span',{class:'badge '+st[1]},st[0]),a.status==='in_progress'?h('div',{class:'small muted'},U.fmtLeft(a.deadline-U.now())+' left · question '+((a.cur||0)+1)):null,a.reconnects?h('div',{class:'small muted'},'Came back after a cut '+a.reconnects+'×'):null,a.forgiven?h('div',{class:'small muted'},'Forgiven'):null),
+      h('td',null,h('span',{class:'badge '+st[1]},st[0]),rejoinCode(a)?h('div',{class:'small'},'Code: ',h('b',null,rejoinCode(a))):a.status==='in_progress'?h('div',{class:'small muted'},U.fmtLeft(a.deadline-U.now())+' left · question '+((a.cur||0)+1)):null,a.reconnects?h('div',{class:'small muted'},'Came back after a cut '+a.reconnects+'×'):null,a.forgiven?h('div',{class:'small muted'},'Forgiven'):null),
       h('td',null,scoreCell),h('td',null,fail?'0%':(s.max?Math.round(s.total/s.max*1000)/10+'%':'')),
       h('td',null,a.violations.length?h('span',{class:'wrong'},a.violations.length+'×'):'0'),
       h('td',{class:'small muted'},U.clock(a.startMs)+' → '+(a.endMs?U.clock(a.endMs):'…')),

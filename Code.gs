@@ -11,10 +11,10 @@ const TAB = { EXAMS: 'Exams', RESULTS: 'Results', DATA: 'Data (do not edit)' };
 const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated'];
 const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Score', 'Max', 'Result', 'Times left window',
   'Started', 'Ended', 'Deadline ms', 'Updated ms', 'Answers', 'Violations', 'Short answer points', 'Forgiven',
-  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number'];
+  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number', 'Rejoin code'];
 const R = { id: 0, exam: 1, name: 2, cls: 3, status: 4, score: 5, max: 6, result: 7, left: 8, started: 9, ended: 10,
   deadline: 11, updated: 12, answers: 13, viol: 14, sa: 15, forgiven: 16, warn: 17, key: 18, startMs: 19, endMs: 20,
-  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25 };
+  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25, rejoin: 26 };
 const AWAY_MS = 15000;   // a silence longer than this counts as a power/internet cut (the timer is paused for it)
 const ONLINE_MS = 45000; // an attempt heard from within this time is still open on its computer
 const GRACE_MS = 120000; // answers are still accepted 2 minutes after the deadline (slow networks)
@@ -145,7 +145,7 @@ const API = {
       const base = Math.max(o.deadline, Date.now());
       o.deadline = extra ? base + extra : o.deadline;
       if (o.deadline <= Date.now() + 15000) throw new Error('Time is over. Add extra minutes to let the student continue.');
-      o.status = 'unlocked'; o.endMs = ''; o.lastSeen = Date.now();
+      o.status = 'unlocked'; o.endMs = ''; o.lastSeen = Date.now(); o.rejoin = '';
     }
     putAttempt(a, m);
     return { attempt: o };
@@ -186,6 +186,7 @@ const API = {
         // Coming back after a power cut, possibly on another computer.
         if (Date.now() - (o.lastSeen || o.updated) < ONLINE_MS)
           throw new Error('This exam is still open on another computer. If that computer stopped working, wait 1 minute and try again, or ask your teacher.');
+        rejoinGate(a, m, r);
         comeBack(o); putAttempt(a, m);
         return { attempt: pub(o, m), resumed: true };
       }
@@ -248,11 +249,29 @@ const API = {
   resume(r) {
     const a = getAttempt(r.id); if (!a) throw new Error('NOT_FOUND');
     const o = a.o, m = meta(o.exam);
-    if (o.status === 'in_progress') { comeBack(o); putAttempt(a, m); }
+    if (o.status === 'in_progress') { rejoinGate(a, m, r); comeBack(o); putAttempt(a, m); }
     else if (o.status === 'unlocked') { o.status = 'in_progress'; o.lastSeen = Date.now(); putAttempt(a, m); }
     return { attempt: pub(o, m) };
   }
 };
+
+/* A student coming back after a cut needs a one-time code from the teacher (shown on the Results page).
+   The clock stays paused until the right code is typed. */
+function rejoinGate(a, m, r) {
+  const o = a.o, parts = String(o.rejoin || '').split(':');
+  let code = parts[0], tries = +parts[1] || 0;
+  const given = String(r.rejoinCode || '').replace(/\D/g, '');
+  if (!code) { code = pin4(); tries = 0; o.rejoin = code + ':0'; a.sh.getRange(a.row, R.rejoin + 1).setValue(o.rejoin); }
+  if (!given) throw new Error('REJOIN_CODE: Ask your teacher for your rejoin code.');
+  if (given !== code) {
+    tries++;
+    if (tries >= 5) { code = pin4(); tries = 0; }   // too many wrong guesses: a new code appears for the teacher
+    o.rejoin = code + ':' + tries; a.sh.getRange(a.row, R.rejoin + 1).setValue(o.rejoin);
+    throw new Error('WRONG_CODE: That code is not right. Ask your teacher again.');
+  }
+  o.rejoin = '';
+}
+function pin4() { return String(1000 + Math.floor(Math.random() * 9000)); }
 
 /* Pause the clock for the time the student's computer was off or offline. */
 function comeBack(o) {
@@ -303,7 +322,7 @@ function fromRow(v) {
     answers: parse(v[R.answers], {}), violations: parse(v[R.viol], []), sa: parse(v[R.sa], {}), forgiven: v[R.forgiven] === 'yes',
     warn: +v[R.warn] || 0, deadline: +v[R.deadline] || 0, updated: +v[R.updated] || 0, key: String(v[R.key]),
     startMs: +v[R.startMs] || 0, endMs: v[R.endMs] === '' ? '' : (+v[R.endMs] || ''),
-    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0 };
+    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0, rejoin: String(v[R.rejoin] || '') };
 }
 function toRow(o, m) {
   const s = score(o, m);
@@ -317,7 +336,7 @@ function toRow(o, m) {
   row[R.sa] = JSON.stringify(o.sa); row[R.forgiven] = o.forgiven ? 'yes' : 'no'; row[R.warn] = o.warn; row[R.key] = cell(o.key);
   row[R.startMs] = String(o.startMs); row[R.endMs] = o.endMs ? String(o.endMs) : '';
   row[R.cur] = String(o.cur || 0); row[R.lastSeen] = String(o.lastSeen || ''); row[R.reconn] = String(o.reconn != null ? o.reconn : (o.reconnects || 0));
-  row[R.layout] = o.layout ? JSON.stringify(o.layout) : ''; row[R.ver] = String(o.ver || 0);
+  row[R.layout] = o.layout ? JSON.stringify(o.layout) : ''; row[R.ver] = String(o.ver || 0); row[R.rejoin] = o.rejoin || '';
   return row;
 }
 function score(o, m) {
