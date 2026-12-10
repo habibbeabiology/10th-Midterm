@@ -135,5 +135,105 @@ U.graphEditor=function(opt){
   return h('div',{class:'gtool'},bar,hint,box);
 };
 
+/* ---------------- Cladogram builder ----------------
+   Data: {v:1, kind:'clado', n, names:{leafId:name}, kids:{cladeId:[childIds]}, top:[ids], traits:{id:[text]}}
+   A trait on id = a shared derived character on the branch leading to id (drawn as a hash mark). */
+function cladoModel(d,taxa){
+  var m={v:1,kind:'clado',n:0,names:{},kids:{},top:[],traits:{}};
+  if(d&&d.kind==='clado'&&d.top){
+    Object.keys(d.names||{}).forEach(function(k){m.names[k]=String(d.names[k]).slice(0,40);});
+    Object.keys(d.kids||{}).forEach(function(k){m.kids[k]=(d.kids[k]||[]).slice();});
+    Object.keys(d.traits||{}).forEach(function(k){m.traits[k]=(d.traits[k]||[]).map(function(t){return String(t).slice(0,60);});});
+    m.top=d.top.slice();m.n=+d.n||200;
+  }else{(taxa||[]).forEach(function(t,i){m.names['t'+i]=t;m.top.push('t'+i);});m.n=(taxa||[]).length;}
+  return m;
+}
+function cladoSvg(m,sel){
+  var order=[];function lv(id){if(m.kids[id])m.kids[id].forEach(lv);else order.push(id);}m.top.forEach(lv);
+  var n=order.length,sp=n>1?Math.min(140,860/(n-1)):0,rot=sp<115,top=rot?170:80,x0=(1000-(n-1)*sp)/2,pos={},hits=[];
+  order.forEach(function(id,i){pos[id]={x:x0+i*sp,y:top};});
+  function place(id){if(!m.kids[id])return[pos[id].x,pos[id].x];var a=1e9,b=-1e9;m.kids[id].forEach(function(k){var r=place(k);a=Math.min(a,r[0]);b=Math.max(b,r[1]);});pos[id]={x:(a+b)/2,y:top+(b-a)/2};return[a,b];}
+  m.top.forEach(place);
+  var maxY=top;for(var k in pos)maxY=Math.max(maxY,pos[k].y);
+  var H=Math.max(260,maxY+90),svg=sv('svg',{viewBox:'0 0 1000 '+H,class:'gsvg csvg'});
+  svg.appendChild(sv('rect',{x:0,y:0,width:1000,height:H,fill:'#fff'}));
+  var gE=sv('g',{}),gT=sv('g',{}),gL=sv('g',{});svg.appendChild(gE);svg.appendChild(gT);svg.appendChild(gL);
+  function isSel(id){return sel&&sel.indexOf(id)>=0;}
+  function edge(id,x1,y1,x2,y2){
+    gE.appendChild(sv('line',{x1:x1,y1:y1,x2:x2,y2:y2,stroke:isSel(id)?'#0f6e5c':'#111827','stroke-width':isSel(id)?7:4,'stroke-linecap':'round'}));
+    hits.push({id:id,x1:x1,y1:y1,x2:x2,y2:y2});
+    var tr=m.traits[id]||[],len=Math.hypot(x2-x1,y2-y1)||1,ux=(x2-x1)/len,uy=(y2-y1)/len;
+    tr.forEach(function(t,j){var f=(j+1)/(tr.length+1),px=x1+(x2-x1)*f,py=y1+(y2-y1)*f;
+      gT.appendChild(sv('line',{x1:px-uy*13,y1:py+ux*13,x2:px+uy*13,y2:py-ux*13,stroke:'#c62828','stroke-width':4}));
+      gT.appendChild(sv('text',{x:px+16,y:py+6,'font-size':17,'font-weight':700,fill:'#c62828'},t));});
+  }
+  function drawNode(id,p){
+    if(p)edge(id,pos[p].x,pos[p].y,pos[id].x,pos[id].y);
+    else edge(id,pos[id].x,pos[id].y+(m.kids[id]?50:60),pos[id].x,pos[id].y);
+    if(m.kids[id])m.kids[id].forEach(function(c){drawNode(c,id);});
+    else{var nm=m.names[id]||'?',x=pos[id].x,y=top-14;
+      var t=sv('text',rot?{x:x,y:y,transform:'rotate(-40 '+x+' '+y+')','font-size':19,'font-weight':700,fill:isSel(id)?'#0f6e5c':'#111827'}:{x:x,y:y,'text-anchor':'middle','font-size':19,'font-weight':700,fill:isSel(id)?'#0f6e5c':'#111827'},nm);
+      t.setAttribute('data-id',id);t.style.cursor='pointer';gL.appendChild(t);hits.push({id:id,x1:x,y1:top-30,x2:x,y2:top,label:!rot});}
+  }
+  m.top.forEach(function(id){drawNode(id,null);});
+  if(!n)svg.appendChild(sv('text',{x:500,y:130,'text-anchor':'middle','font-size':20,fill:'#5d6878'},'Add the organisms (taxa) first.'));
+  svg._hits=hits;svg._H=H;return svg;
+}
+U.cladoView=function(data){var w=h('div',{class:'gview'});w.appendChild(cladoSvg(cladoModel(data),null));return w;};
+U.cladoEditor=function(opt){
+  var fixed=!!(opt.taxa&&opt.taxa.length),m=cladoModel(opt.data,opt.taxa),sel=[],hist=[],svg=null;
+  if(fixed&&!(opt.data&&opt.data.top))m=cladoModel(null,opt.taxa);
+  var box=h('div',{class:'gbox'}),bar=h('div',{class:'gbar'}),panel=h('div',{class:'cpanel'}),msg=h('div',{class:'ghint',style:'color:var(--bad);min-height:1.2em'});
+  var hint=h('div',{class:'ghint'},'Click names or branches to select them (selected = green). Select two or more, then press Join. Select one branch to add a shared trait. Click empty space to unselect.');
+  function say(t){msg.textContent=t||'';}
+  function parentOf(id){if(m.top.indexOf(id)>=0)return null;for(var k in m.kids)if(m.kids[k].indexOf(id)>=0)return k;return undefined;}
+  function list(p){return p==null?m.top:m.kids[p];}
+  function push(){hist.push(JSON.stringify(m));if(hist.length>80)hist.shift();}
+  function out(){return m.top.length?JSON.parse(JSON.stringify(m)):null;}
+  function changed(){say('');draw();tools();if(opt.onChange)opt.onChange(out());}
+  function nameOf(id){if(!m.kids[id])return m.names[id];var c=0;(function f(x){if(m.kids[x])m.kids[x].forEach(f);else c++;})(id);return 'a group of '+c;}
+  function join(){if(sel.length<2)return say('Select two or more names or groups first.');var p=parentOf(sel[0]);
+    if(sel.some(function(s){return parentOf(s)!==p;}))return say('You can only join groups that hang from the same place.');
+    var L=list(p);if(p!=null&&sel.length===L.length)return say('These are already one group.');
+    push();var id='c'+(m.n++),kids=L.filter(function(x){return sel.indexOf(x)>=0;}),at=L.indexOf(kids[0]);
+    for(var i=L.length-1;i>=0;i--)if(sel.indexOf(L[i])>=0)L.splice(i,1);L.splice(at,0,id);m.kids[id]=kids;sel=[id];changed();}
+  function split(){if(sel.length!==1||!m.kids[sel[0]])return say('Select one group (click its branch) to split it.');
+    push();var id=sel[0],L=list(parentOf(id));L.splice.apply(L,[L.indexOf(id),1].concat(m.kids[id]));delete m.kids[id];delete m.traits[id];sel=[];changed();}
+  function move(d){if(sel.length!==1)return say('Select one name or group to move.');var L=list(parentOf(sel[0])),i=L.indexOf(sel[0]),j=i+d;
+    if(j<0||j>=L.length)return;push();L[i]=L[j];L[j]=sel[0];changed();}
+  function addTrait(t){t=String(t||'').trim();if(!t)return;if(sel.length!==1)return say('Select one branch first.');push();(m.traits[sel[0]]=m.traits[sel[0]]||[]).push(t.slice(0,60));changed();}
+  function addTaxon(t){t=String(t||'').trim();if(!t)return;push();var id='t'+(m.n++);m.names[id]=t.slice(0,40);m.top.push(id);changed();}
+  function delTaxon(){var id=sel[0];if(sel.length!==1||m.kids[id]||m.top.indexOf(id)<0)return say('Select one name that is not joined yet.');push();m.top.splice(m.top.indexOf(id),1);delete m.names[id];delete m.traits[id];sel=[];changed();}
+  function reset(){push();var lv=[];(function f(ids){ids.forEach(function(x){if(m.kids[x])f(m.kids[x]);else lv.push(x);});})(m.top);m.kids={};m.traits={};m.top=lv;sel=[];changed();}
+  function undo(){if(!hist.length)return;var o=JSON.parse(hist.pop());m.names=o.names;m.kids=o.kids;m.top=o.top;m.traits=o.traits;m.n=o.n;sel=[];changed();}
+  function draw(){var s=cladoSvg(m,sel);if(svg)box.replaceChild(s,svg);else box.appendChild(s);svg=s;
+    s.addEventListener('pointerdown',function(e){e.preventDefault();var r=s.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*1000,y=(e.clientY-r.top)/r.height*s._H,best=null,bd=24;
+      var tid=e.target&&e.target.getAttribute&&e.target.getAttribute('data-id');if(tid){best=tid;bd=-1;}
+      if(!tid)s._hits.forEach(function(hh){var d=hh.label?(Math.abs(x-hh.x1)<60&&y>hh.y1-40&&y<hh.y2+6?0:1e9):segDist(x,y,hh.x1,hh.y1,hh.x2,hh.y2);if(d<bd){bd=d;best=hh.id;}});
+      if(best){var i=sel.indexOf(best);if(i>=0)sel.splice(i,1);else sel.push(best);}else sel=[];say('');draw();tools();});}
+  function tools(){bar.innerHTML='';
+    bar.appendChild(h('button',{type:'button',class:'gbtn on',disabled:sel.length<2,onclick:join},'⑂ Join selected'));
+    bar.appendChild(h('button',{type:'button',class:'gbtn',disabled:!sel.length,onclick:function(){sel=[];say('');draw();tools();}},'Unselect'+(sel.length?' ('+sel.length+')':'')));
+    bar.appendChild(h('button',{type:'button',class:'gbtn',onclick:split},'Split group'));
+    bar.appendChild(h('button',{type:'button',class:'gbtn',title:'Move left',onclick:function(){move(-1);}},'◀ Move'));
+    bar.appendChild(h('button',{type:'button',class:'gbtn',title:'Move right',onclick:function(){move(1);}},'Move ▶'));
+    bar.appendChild(h('span',{class:'gsep'}));
+    bar.appendChild(h('button',{type:'button',class:'gbtn',disabled:!hist.length,onclick:undo},'↶ Undo'));
+    var rb=h('button',{type:'button',class:'gbtn',onclick:function(){if(!rb._a){rb._a=1;rb.textContent='Click again to start over';rb.className='gbtn danger';return;}reset();}},'Start over');bar.appendChild(rb);
+    panel.innerHTML='';
+    if(!fixed){var ti=h('input',{type:'text',dir:'auto',maxlength:'40',placeholder:'Organism name',style:'width:200px'});
+      ti.addEventListener('keydown',function(e){e.stopPropagation();if(e.key==='Enter'){e.preventDefault();addTaxon(ti.value);}});
+      panel.appendChild(h('div',{class:'row',style:'gap:8px;margin-bottom:8px'},h('b',{class:'small'},'Add organism:'),ti,h('button',{type:'button',class:'gbtn',onclick:function(){addTaxon(ti.value);}},'+ Add'),
+        h('button',{type:'button',class:'gbtn',onclick:delTaxon},'Remove selected')));}
+    if(sel.length===1){var id=sel[0],tr=m.traits[id]||[],inp=h('input',{type:'text',dir:'auto',maxlength:'60',placeholder:'e.g. jaws, four limbs, amniotic egg',style:'width:260px'});
+      inp.addEventListener('keydown',function(e){e.stopPropagation();if(e.key==='Enter'){e.preventDefault();addTrait(inp.value);}});
+      panel.appendChild(h('div',{class:'row',style:'gap:8px'},h('b',{class:'small'},'Shared trait on the branch to '+nameOf(id)+':'),inp,h('button',{type:'button',class:'gbtn',onclick:function(){addTrait(inp.value);}},'+ Add trait')));
+      if(tr.length)panel.appendChild(h('div',{class:'row',style:'gap:6px;margin-top:6px'},tr.map(function(t,j){return h('span',{class:'ctrait'},t,h('button',{type:'button',title:'Remove',onclick:function(){push();tr.splice(j,1);if(!tr.length)delete m.traits[id];changed();}},'×'));})));
+    }else if(sel.length>1)panel.appendChild(h('div',{class:'small muted'},sel.length+' selected. Press “Join selected” to make them one group (clade).'));
+  }
+  draw();tools();
+  return h('div',{class:'gtool'},bar,hint,box,msg,panel);
+};
+
 G.U=U;
 })(window);

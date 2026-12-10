@@ -167,7 +167,7 @@ const API = {
       shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
       questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0,
         parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
-          axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '' })) : undefined })) } };
+          axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '', taxa: (p.taxa || []).slice(0, 30) })) : undefined })) } };
   },
   start(r) {
     const code = String(r.code || '').toUpperCase().trim();
@@ -379,7 +379,8 @@ function cleanAnswers(ans, m) {
         const e = {};
         if (a.t != null && String(a.t).trim()) e.t = String(a.t).slice(0, 4000);
         if (a.g && Array.isArray(a.g.items) && a.g.items.length && JSON.stringify(a.g).length <= 40000) e.g = { v: 1, items: a.g.items.slice(0, 400) };
-        if (e.t || e.g) parts[p.id] = e;
+        if (a.c && typeof a.c === 'object' && Array.isArray(a.c.top) && a.c.top.length && JSON.stringify(a.c).length <= 20000) e.c = a.c;
+        if (e.t || e.g || e.c) parts[p.id] = e;
       });
       if (Object.keys(parts).length) out[q.id] = parts;
     }
