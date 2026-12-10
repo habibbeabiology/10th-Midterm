@@ -202,30 +202,42 @@ function startScreen(){
     h('label',{class:'check',style:'font-size:17px;margin:10px 0 16px'},agree,'I understand the rules.'),
     rbox,msg,h('div',{class:'row'},btn,h('span',{class:'spacer'}),h('button',{class:'btn',onclick:function(){E=null;render();}},'Different code'))));
 }
-function answered(){return L.order.filter(function(id){var a=L.answers[id];return a!=null&&String(a).trim()!=='';}).length;}
+function has(a){if(a==null)return false;if(typeof a==='object'){for(var k in a){var p=a[k];if(p&&((p.t&&String(p.t).trim())||(p.g&&p.g.items&&p.g.items.length)))return true;}return false;}return String(a).trim()!=='';}
+function answered(){return L.order.filter(function(id){return has(L.answers[id]);}).length;}
 function qById(id){for(var i=0;i<E.questions.length;i++)if(E.questions[i].id===id)return E.questions[i];}
+function setPart(q,p,key,v){var all=L.answers[q.id]&&typeof L.answers[q.id]==='object'?L.answers[q.id]:{};var e=all[p.id]||{};
+  if(v==null||v===''||(key==='t'&&!String(v).trim()))delete e[key];else e[key]=v;
+  if(e.t||e.g)all[p.id]=e;else delete all[p.id];
+  if(Object.keys(all).length)L.answers[q.id]=all;else delete L.answers[q.id];
+  L.ver=(L.ver||0)+1;dirty=true;save();setNet('saving');scheduleSave(1500);
+  var c=document.getElementById('anscount');if(c)c.textContent='Answered '+answered()+' / '+L.order.length;}
 function setAnswer(q,v,typing){if(v===''||v==null)delete L.answers[q.id];else L.answers[q.id]=v;L.ver=(L.ver||0)+1;dirty=true;save();setNet('saving');scheduleSave(typing?1500:250);}
 function examScreen(){
   var n=L.order.length;if(L.cur>=n)L.cur=n-1;var q=qById(L.order[L.cur]);
   var wrap=h('div');
   wrap.appendChild(h('div',{class:'examtop'},h('span',{class:'t',dir:'auto'},E.title),h('span',{class:'muted',dir:'auto'},L.name),h('span',{class:'spacer'}),
     h('span',{id:'net',class:'netbadge'+NET[net][1]},NET[net][0]),
-    h('span',{class:'muted'},'Answered '+answered()+' / '+n),h('span',{id:'timer',class:'timer'+(L.deadline-U.now()<5*60000?' low':'')},'⏱ '+U.fmtLeft(L.deadline-U.now())),
+    h('span',{class:'muted',id:'anscount'},'Answered '+answered()+' / '+n),h('span',{id:'timer',class:'timer'+(L.deadline-U.now()<5*60000?' low':'')},'⏱ '+U.fmtLeft(L.deadline-U.now())),
     h('button',{class:'btn primary',onclick:submitModal},'Submit exam')));
   var m=h('div',{class:'exam-main'});
   m.appendChild(h('div',{class:'qmeta'},'Question '+(L.cur+1)+' of '+n+' · '+q.points+' point'+(q.points==1?'':'s')));
   if(q.text)m.appendChild(h('div',{class:'qtext',dir:'auto'},q.text));
   if(q.image)m.appendChild(h('img',{class:'qimg',src:q.image,alt:'',style:'max-height:380px'}));
-  if(q.type==='sa'){var ta=h('textarea',{class:'sa',dir:'auto',maxlength:'2000',placeholder:'Type your answer here…',value:L.answers[q.id]||'',oninput:function(e){setAnswer(q,e.target.value,true);}});m.appendChild(ta);setTimeout(function(){ta.focus();},30);}
+  if(q.type==='frq'){(q.parts||[]).forEach(function(p){var cur=(L.answers[q.id]||{})[p.id]||{};
+    var box=h('div',{class:'frqpart'},h('div',{class:'frqlabel',dir:'auto'},h('b',null,'('+p.label+')'),p.text,h('span',{class:'muted small'},'  · '+p.points+' pt'+(p.points==1?'':'s'))));
+    if(p.mode!=='graph')box.appendChild(h('textarea',{class:'sa',dir:'auto',maxlength:'4000',style:'min-height:120px',placeholder:'Type your answer to ('+p.label+') here…',value:cur.t||'',oninput:function(e){setPart(q,p,'t',e.target.value);}}));
+    if(p.mode!=='text')box.appendChild(U.graphEditor({data:cur.g,axes:p.axes,xLabel:p.xLabel,yLabel:p.yLabel,onChange:function(g){setPart(q,p,'g',g);}}));
+    m.appendChild(box);});}
+  else if(q.type==='sa'){var ta=h('textarea',{class:'sa',dir:'auto',maxlength:'2000',placeholder:'Type your answer here…',value:L.answers[q.id]||'',oninput:function(e){setAnswer(q,e.target.value,true);}});m.appendChild(ta);setTimeout(function(){ta.focus();},30);}
   else{var ord=q.type==='mc'?(L.optOrder[q.id]||q.options.map(function(_,i){return i;})):[0,1];
     ord.forEach(function(orig,d){m.appendChild(h('button',{class:'choice'+(L.answers[q.id]===orig?' sel':''),onclick:function(){setAnswer(q,orig);render();}},h('span',{class:'L'},U.letter(d)),h('span',{dir:'auto'},q.options[orig])));});}
   function goTo(i){L.cur=i;L.ver=(L.ver||0)+1;dirty=true;save();clearTimeout(typeT);flush();render();}
   m.appendChild(h('div',{class:'navrow'},h('button',{class:'btn big',disabled:L.cur===0,onclick:function(){goTo(L.cur-1);}},'← Back'),h('span',{class:'spacer'}),
     L.cur<n-1?h('button',{class:'btn primary big',onclick:function(){goTo(L.cur+1);}},'Next →'):h('button',{class:'btn primary big',onclick:submitModal},'Finish & submit')));
-  m.appendChild(h('div',{class:'dots'},L.order.map(function(id,i){var a=L.answers[id];var done=a!=null&&String(a).trim()!=='';return h('button',{class:'dot'+(done?' done':'')+(i===L.cur?' cur':''),onclick:function(){goTo(i);}},i+1);})));
+  m.appendChild(h('div',{class:'dots'},L.order.map(function(id,i){var done=has(L.answers[id]);return h('button',{class:'dot'+(done?' done':'')+(i===L.cur?' cur':''),onclick:function(){goTo(i);}},i+1);})));
   wrap.appendChild(m);return wrap;
 }
-function submitModal(){var n=L.order.length,miss=[];L.order.forEach(function(id,i){var a=L.answers[id];if(a==null||String(a).trim()==='')miss.push(i+1);});
+function submitModal(){var n=L.order.length,miss=[];L.order.forEach(function(id,i){if(!has(L.answers[id]))miss.push(i+1);});
   U.openModal(function(box,close){box.appendChild(h('h2',null,'Submit your exam?'));box.appendChild(h('p',null,'You answered '+(n-miss.length)+' of '+n+' questions.'));
     if(miss.length)box.appendChild(h('p',{style:'color:var(--bad);font-weight:600'},'Not answered: '+miss.join(', ')));
     box.appendChild(h('p',{class:'muted'},'After you submit, you cannot change your answers.'));

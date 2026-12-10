@@ -39,6 +39,14 @@ You only do this once (about 15 minutes). After that, you make every exam from t
 
 ---
 
+## Question types
+
+- **Multiple choice (MCQ)** and **True / False**: marked automatically.
+- **Short answer**: one written answer; you give the points.
+- **Free response (FRQ)**: a stem (scenario, data, optional picture) with parts (a), (b), (c)… Each part has its own points and answer type: **Written answer**, **Graph**, or **Written + graph**. For graph parts you can draw the x and y axes for students (with or without axis labels) or leave the paper blank so students draw and label everything themselves. Use **Try the graph tool** to see what students get.
+- The graph tool is grid paper with: **Point**, **Line**, **Bar**, **Draw** (freehand), **Label** (type text such as axis titles, units, scale numbers and a key), **Eraser**, **Undo**, **Clear**, four colours for different data sets, and **Snap to grid**.
+- You grade each FRQ part in Results: the student's writing and graph appear under the part, with a points box for each part.
+
 ## On exam day
 
 1. On each lab computer, open the **student link** in **Chrome or Edge**.

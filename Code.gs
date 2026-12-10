@@ -89,7 +89,7 @@ const API = {
     const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now())]];
     if (row) sh.getRange(row, 1, 1, EXAM_COLS.length).setValues(vals);
     else sh.getRange(sh.getLastRow() + 1, 1, 1, EXAM_COLS.length).setValues(vals);
-    CacheService.getScriptCache().remove('meta:' + code);
+    CacheService.getScriptCache().remove('meta2:' + code);
     rescoreExam(code);
     return { code: code };
   },
@@ -110,8 +110,8 @@ const API = {
     deleteBlob('exam:' + code);
     const rs = tab(TAB.RESULTS, RES_COLS);
     const all = rows(TAB.RESULTS, RES_COLS);
-    for (let i = all.length - 1; i >= 0; i--) if (String(all[i][R.exam]) === code) rs.deleteRow(i + 2);
-    CacheService.getScriptCache().remove('meta:' + code);
+    for (let i = all.length - 1; i >= 0; i--) if (String(all[i][R.exam]) === code) { if (all[i][R.answers] === '#blob') deleteBlob('ans:' + all[i][R.id]); rs.deleteRow(i + 2); }
+    CacheService.getScriptCache().remove('meta2:' + code);
     return {};
   },
   results(r) {
@@ -129,13 +129,14 @@ const API = {
     const a = getAttempt(r.id);
     if (!a) throw new Error('Attempt not found');
     const c = r.changes || {};
-    if (c.remove) { a.sh.deleteRow(a.row); return { removed: true }; }
+    if (c.remove) { if (a.o.bigAnswers) deleteBlob('ans:' + a.o.id); a.sh.deleteRow(a.row); return { removed: true }; }
     const o = a.o, m = meta(o.exam);
     if (c.sa) {
+      const setPts = (k, max) => { if (!(k in c.sa)) return; const v = c.sa[k];
+        if (v === null || v === '') delete o.sa[k]; else o.sa[k] = Math.min(max, Math.max(0, +v || 0)); };
       m.questions.forEach(q => {
-        if (q.type !== 'sa' || !(q.id in c.sa)) return;
-        const v = c.sa[q.id];
-        if (v === null || v === '') delete o.sa[q.id]; else o.sa[q.id] = Math.min(q.points, Math.max(0, +v || 0));
+        if (q.type === 'sa') setPts(q.id, q.points);
+        if (q.type === 'frq') (q.parts || []).forEach(p => setPts(q.id + '.' + p.id, p.points));
       });
     }
     if ('forgiven' in c) o.forgiven = !!c.forgiven;
@@ -164,7 +165,9 @@ const API = {
     return { exam: {
       code: code, title: ex.title, instructions: ex.instructions || '', minutes: +ex.minutes, warnings: +ex.warnings || 0,
       shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
-      questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0 })) } };
+      questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0,
+        parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
+          axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '' })) : undefined })) } };
   },
   start(r) {
     const code = String(r.code || '').toUpperCase().trim();
@@ -319,7 +322,8 @@ function getAttempt(id) {
 function putAttempt(a, m) { a.o.updated = Date.now(); a.sh.getRange(a.row, 1, 1, RES_COLS.length).setValues([toRow(a.o, m)]); }
 function fromRow(v) {
   return { id: String(v[R.id]), exam: String(v[R.exam]), name: uncell(v[R.name]), cls: uncell(v[R.cls]), status: String(v[R.status]),
-    answers: parse(v[R.answers], {}), violations: parse(v[R.viol], []), sa: parse(v[R.sa], {}), forgiven: v[R.forgiven] === 'yes',
+    answers: v[R.answers] === '#blob' ? parse(getBlob('ans:' + v[R.id]), {}) : parse(v[R.answers], {}),
+    bigAnswers: v[R.answers] === '#blob', violations: parse(v[R.viol], []), sa: parse(v[R.sa], {}), forgiven: v[R.forgiven] === 'yes',
     warn: +v[R.warn] || 0, deadline: +v[R.deadline] || 0, updated: +v[R.updated] || 0, key: String(v[R.key]),
     startMs: +v[R.startMs] || 0, endMs: v[R.endMs] === '' ? '' : (+v[R.endMs] || ''),
     cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0, rejoin: String(v[R.rejoin] || '') };
@@ -332,18 +336,26 @@ function toRow(o, m) {
   row[R.id] = o.id; row[R.exam] = o.exam; row[R.name] = cell(o.name); row[R.cls] = cell(o.cls); row[R.status] = o.status;
   row[R.score] = fail ? 0 : s.total; row[R.max] = s.max; row[R.result] = result; row[R.left] = o.violations.length;
   row[R.started] = stamp(o.startMs); row[R.ended] = o.endMs ? stamp(o.endMs) : ''; row[R.deadline] = String(o.deadline);
-  row[R.updated] = String(o.updated); row[R.answers] = JSON.stringify(o.answers); row[R.viol] = JSON.stringify(o.violations);
+  row[R.updated] = String(o.updated); row[R.answers] = answersCell(o); row[R.viol] = JSON.stringify(o.violations);
   row[R.sa] = JSON.stringify(o.sa); row[R.forgiven] = o.forgiven ? 'yes' : 'no'; row[R.warn] = o.warn; row[R.key] = cell(o.key);
   row[R.startMs] = String(o.startMs); row[R.endMs] = o.endMs ? String(o.endMs) : '';
   row[R.cur] = String(o.cur || 0); row[R.lastSeen] = String(o.lastSeen || ''); row[R.reconn] = String(o.reconn != null ? o.reconn : (o.reconnects || 0));
   row[R.layout] = o.layout ? JSON.stringify(o.layout) : ''; row[R.ver] = String(o.ver || 0); row[R.rejoin] = o.rejoin || '';
   return row;
 }
+/* A Sheets cell holds 50,000 characters; answers with several graphs can be bigger, so those go to the Data tab. */
+function answersCell(o) {
+  const j = JSON.stringify(o.answers);
+  if (j.length > 45000) { putBlob('ans:' + o.id, j); o.bigAnswers = true; return '#blob'; }
+  if (o.bigAnswers) { deleteBlob('ans:' + o.id); o.bigAnswers = false; }
+  return j;
+}
 function score(o, m) {
   let auto = 0, sa = 0, max = 0;
   m.questions.forEach(q => {
     max += q.points;
     if (q.type === 'sa') { if (o.sa[q.id] != null) sa += +o.sa[q.id] || 0; }
+    else if (q.type === 'frq') (q.parts || []).forEach(p => { const v = o.sa[q.id + '.' + p.id]; if (v != null) sa += +v || 0; });
     else if (o.answers[q.id] != null && o.answers[q.id] === q.correct) auto += q.points;
   });
   return { total: auto + sa, max: max };
@@ -359,6 +371,18 @@ function cleanAnswers(ans, m) {
     if (!(q.id in ans)) return;
     const v = ans[q.id];
     if (q.type === 'sa') { if (v != null && String(v).trim()) out[q.id] = String(v).slice(0, 2000); }
+    else if (q.type === 'frq') {
+      if (!v || typeof v !== 'object') return;
+      const parts = {};
+      (q.parts || []).forEach(p => {
+        const a = v[p.id]; if (!a || typeof a !== 'object') return;
+        const e = {};
+        if (a.t != null && String(a.t).trim()) e.t = String(a.t).slice(0, 4000);
+        if (a.g && Array.isArray(a.g.items) && a.g.items.length && JSON.stringify(a.g).length <= 40000) e.g = { v: 1, items: a.g.items.slice(0, 400) };
+        if (e.t || e.g) parts[p.id] = e;
+      });
+      if (Object.keys(parts).length) out[q.id] = parts;
+    }
     else { const n = parseInt(v, 10); if (n >= 0 && n < q.n) out[q.id] = n; }
   });
   return out;
@@ -372,11 +396,12 @@ function rescoreExam(code) {
 /* ------------------------------------------------------------------ exams */
 function loadExam(code) { const s = getBlob('exam:' + String(code).toUpperCase()); return s ? JSON.parse(s) : null; }
 function meta(code) {
-  const c = CacheService.getScriptCache(), k = 'meta:' + code, s = c.get(k);
+  const c = CacheService.getScriptCache(), k = 'meta2:' + code, s = c.get(k);
   if (s) return JSON.parse(s);
   const ex = loadExam(code); if (!ex) throw new Error('Exam not found');
   const m = { code: code, minutes: +ex.minutes || 60, warnings: +ex.warnings || 0,
-    questions: ex.questions.map(q => ({ id: q.id, type: q.type, points: +q.points || 0, correct: q.correct, n: (q.options || []).length })) };
+    questions: ex.questions.map(q => ({ id: q.id, type: q.type, points: +q.points || 0, correct: q.correct, n: (q.options || []).length,
+      parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0 })) : undefined })) };
   try { c.put(k, JSON.stringify(m), 21600); } catch (x) {}
   return m;
 }
