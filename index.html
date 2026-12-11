@@ -253,7 +253,9 @@ function examScreen(){
     m.appendChild(box);});}
   else if(q.type==='sa'){var ta=h('textarea',{class:'sa',dir:'auto',maxlength:'2000',placeholder:'Type your answer here…',value:L.answers[q.id]||'',oninput:function(e){setAnswer(q,e.target.value,true);}});m.appendChild(ta);setTimeout(function(){ta.focus();},30);}
   else{var ord=q.type==='mc'?(L.optOrder[q.id]||q.options.map(function(_,i){return i;})):[0,1];
-    ord.forEach(function(orig,d){m.appendChild(h('button',{class:'choice'+(L.answers[q.id]===orig?' sel':''),onclick:function(){setAnswer(q,orig);render();}},h('span',{class:'L'},U.letter(d)),h('span',{dir:'auto'},q.options[orig])));});}
+    var allPics=q.type==='mc'&&q.options.every(function(o,i){return !String(o).trim()&&q.optImages&&q.optImages[i];}),cw=allPics?h('div',{class:'picgrid'}):m;if(allPics)m.appendChild(cw);
+    ord.forEach(function(orig,d){var im=q.optImages&&q.optImages[orig];cw.appendChild(h('button',{class:'choice'+(L.answers[q.id]===orig?' sel':''),onclick:function(){setAnswer(q,orig);render();}},h('span',{class:'L'},U.letter(d)),
+      h('span',{class:'ctext',dir:'auto'},q.options[orig]?h('span',null,q.options[orig]):null,im?h('img',{class:'cimg',src:im,alt:'Choice '+U.letter(d)}):null)));});}
   function goTo(i){L.cur=i;L.ver=(L.ver||0)+1;dirty=true;save();clearTimeout(typeT);flush();render();}
   m.appendChild(h('div',{class:'navrow'},h('button',{class:'btn big',disabled:L.cur===0,onclick:function(){goTo(L.cur-1);}},'← Back'),h('span',{class:'spacer'}),
     L.cur<n-1?h('button',{class:'btn primary big',onclick:function(){goTo(L.cur+1);}},'Next →'):h('button',{class:'btn primary big',onclick:submitModal},'Finish & submit')));

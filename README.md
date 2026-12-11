@@ -49,6 +49,10 @@ In each exam, **Who can take this exam** is either *Only students in my classes*
 
 Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choice: the built-in AP Biology sheet, your own picture, or none. Students open both from buttons at the top of the exam. They stay inside the exam window, so using them never counts as leaving. The built-in sheet follows the current (2019-revised) College Board AP Biology Equations and Formulas sheet; compare it with your official copy once before the exam.
 
+## Importing questions
+
+**My exams → Import questions file** loads a questions file (.json) into the exam editor: questions, pictures and answer key. Nothing is saved until you check it and press **Save exam**. Multiple-choice answers can be pictures (graphs, cladograms): in the editor, click 🖼 next to a choice.
+
 ## Question types
 
 - **Multiple choice (MCQ)** and **True / False**: marked automatically.

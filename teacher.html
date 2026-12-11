@@ -77,6 +77,7 @@ function examsView(){
   w.appendChild(h('section',{class:'card'},h('h2',null,'Student link'),h('p',{class:'muted',style:'margin-top:0'},'Open this on the lab computers. Students type the exam code shown below for each exam.'),
     h('div',{class:'linkbox'},h('code',null,link),h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(link).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'))));
   w.appendChild(h('div',{class:'row',style:'margin:24px 0 12px'},h('h2',{style:'margin:0'},'My exams'),h('span',{class:'spacer'}),
+    h('button',{class:'btn',onclick:importExam},'Import questions file'),
     h('button',{class:'btn primary',onclick:function(){exam=newExam();dirty=false;go('edit');}},'+ New exam')));
   if(!exams.length)w.appendChild(h('div',{class:'card empty'},'No exams yet. Click “+ New exam” to make your first one.'));
   exams.forEach(function(x){
@@ -101,6 +102,19 @@ function openToggle(x,after){var b=h('button',{class:'pill '+(x.open?'open':'clo
   h('span',{class:'dotc'}),x.open?'Open — click to close':'Closed — click to open');return b;}
 function delExam(x){U.openModal(function(b,c){b.appendChild(h('h2',null,'Delete “'+x.title+'”?'));b.appendChild(h('p',null,'This deletes the exam and all '+x.attempts+' student result'+(x.attempts===1?'':'s')+'. This cannot be undone.'));
   b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Cancel'),h('button',{class:'btn dangerfill',onclick:function(e){busy(e.target,'Deleting…');api('deleteExam',{code:x.code}).then(function(){c();loadExams();},function(er){c();fail(er);});}},'Delete forever')));});}
+
+/* ================= import ================= */
+function importExam(){U.pickFile('.json,application/json',false,function(f){if(!f[0])return;var r=new FileReader();r.onload=function(){
+  var d;try{d=JSON.parse(r.result);}catch(e){d=null;}
+  var x=d&&(d.format==='exam-import-v1'||d.format==='exam-draft-v1')?d.exam:null;
+  if(!x||!Array.isArray(x.questions)||!x.questions.length){U.alertBox('Not a questions file','Choose a file that ends in “.json” made for this exam website.');return;}
+  var base=newExam();delete x.code;
+  x.questions.forEach(function(q){q.id=q.id||U.uid();if(q.type==='frq')(q.parts||[]).forEach(function(p){p.id=p.id||U.uid();});});
+  exam=Object.assign(base,x,{access:x.access||base.access,classes:x.classes&&x.classes.length?x.classes:base.classes});
+  dirty=true;go('edit');window.scrollTo(0,0);
+  var noKey=exam.questions.filter(function(q){return(q.type==='mc'||q.type==='tf')&&q.correct==null;}).length;
+  U.alertBox('Imported '+exam.questions.length+' questions','Check the questions and the answer key below'+(noKey?' ('+noKey+' have no correct answer marked yet)':'')+', choose who takes the exam and the time limit, then press “Save exam”.');
+};r.readAsText(f[0]);});}
 
 /* ================= editor ================= */
 function newExam(){return{title:'Biology Midterm',instructions:'',minutes:60,warnings:0,shuffleQ:false,shuffleO:false,calc:true,formulas:'ap',formulaImage:'',access:classList().length?'roster':'open',classes:classList().slice(0,1),questions:[]};}
@@ -162,7 +176,7 @@ function toolsBox(){
   return box;
 }
 function add(type){exam.questions.push(newQ(type));ch();render();setTimeout(function(){var t=document.querySelectorAll('.qcard textarea');if(t.length)t[t.length-1].focus();window.scrollTo(0,document.body.scrollHeight);},30);}
-function changeType(q,t){if(t===q.type)return;if(t==='frq'){q.parts=q.parts&&q.parts.length?q.parts:[newPart(0),newPart(1)];q.options=[];q.correct=null;q.type=t;relabel(q);return;}delete q.parts;if(t==='mc'){q.options=q.type==='tf'?['True','False','','']:['','','',''];if(q.type!=='tf')q.correct=null;}else if(t==='tf'){q.options=['True','False'];q.correct=null;}else{q.options=[];q.correct=null;}q.type=t;}
+function changeType(q,t){if(t===q.type)return;if(t!=='mc')delete q.optImages;if(t==='frq'){q.parts=q.parts&&q.parts.length?q.parts:[newPart(0),newPart(1)];q.options=[];q.correct=null;q.type=t;relabel(q);return;}delete q.parts;if(t==='mc'){q.options=q.type==='tf'?['True','False','','']:['','','',''];if(q.type!=='tf')q.correct=null;}else if(t==='tf'){q.options=['True','False'];q.correct=null;}else{q.options=[];q.correct=null;}q.type=t;}
 function qCard(q,i){
   var typeSel=h('select',{onchange:function(e){changeType(q,e.target.value);ch();render();}},h('option',{value:'mc'},'Multiple choice (MCQ)'),h('option',{value:'tf'},'True / False'),h('option',{value:'sa'},'Short answer'),h('option',{value:'frq'},'Free response (FRQ)'));typeSel.value=q.type;
   var head=h('div',{class:'qhead'},h('span',{class:'qnum'},'Q'+(i+1)),typeSel,
@@ -206,9 +220,12 @@ function qCard(q,i){
     var opts=h('div',{style:'margin-top:12px'},h('div',{class:'muted small'},q.correct==null?'Click the circle next to the correct answer.':'Correct answer is marked in green.'));
     q.options.forEach(function(o,j){opts.appendChild(h('div',{class:'opt-row'+(q.correct===j?' is-correct':'')},
       h('input',{type:'radio',name:'c_'+q.id,checked:q.correct===j,title:'Mark as correct',onchange:function(){q.correct=j;ch();render();}}),h('span',{class:'opt-letter'},letter(j)),
-      q.type==='tf'?h('span',{style:'flex:1'},o):h('input',{type:'text',dir:'auto',value:o,placeholder:'Choice '+letter(j),oninput:function(e){q.options[j]=e.target.value;ch();}}),
+      q.type==='tf'?h('span',{style:'flex:1'},o):h('div',{style:'flex:1;display:flex;flex-direction:column;gap:6px'},
+        h('textarea',{dir:'auto',rows:String(Math.min(4,String(o).split('\n').length)),style:'min-height:0;resize:vertical',value:o,placeholder:(q.optImages&&q.optImages[j])?'Text (optional — the picture is the choice)':'Choice '+letter(j),oninput:function(e){q.options[j]=e.target.value;ch();}}),
+        (q.optImages&&q.optImages[j])?h('div',{class:'row',style:'gap:8px'},h('img',{class:'optimg',src:q.optImages[j],alt:''}),h('button',{class:'btn small danger',onclick:function(){q.optImages[j]='';ch();render();}},'Remove picture')):null),
+      q.type==='mc'&&!(q.optImages&&q.optImages[j])?h('button',{class:'icon-btn',title:'Add a picture to this choice (graph, cladogram, diagram…)',onclick:function(){U.pickFile('image/*',false,function(f){if(f[0])U.shrinkImage(f[0],function(d){q.optImages=q.optImages||[];q.optImages[j]=d;ch();render();});});}},'🖼'):null,
       q.correct===j?h('span',{class:'correct-tag'},'✓ correct'):null,
-      (q.type==='mc'&&q.options.length>2)?h('button',{class:'icon-btn del',title:'Remove choice',onclick:function(){q.options.splice(j,1);if(q.correct===j)q.correct=null;else if(q.correct>j)q.correct--;ch();render();}},'✕'):null));});
+      (q.type==='mc'&&q.options.length>2)?h('button',{class:'icon-btn del',title:'Remove choice',onclick:function(){q.options.splice(j,1);if(q.optImages)q.optImages.splice(j,1);if(q.correct===j)q.correct=null;else if(q.correct>j)q.correct--;ch();render();}},'✕'):null));});
     if(q.type==='mc'&&q.options.length<8)opts.appendChild(h('button',{class:'btn small',onclick:function(){q.options.push('');ch();render();}},'+ Add choice'));
     body.push(opts);
   }else body.push(h('p',{class:'muted small',style:'margin:10px 0 0'},'Students type their answer. You give the points yourself in Results.'));
@@ -246,7 +263,7 @@ function validate(){var e=[];if(!String(exam.title).trim())e.push('Give the exam
   if(exam.access==='roster'&&!(exam.classes||[]).length)e.push('Choose at least one class (or let anyone with the code take it).');
   if(exam.formulas==='custom'&&!exam.formulaImage)e.push('Upload your formula sheet picture, or choose the AP Biology sheet.');if(!(exam.minutes>=1))e.push('Set a time limit.');if(!exam.questions.length)e.push('Add at least one question.');
   exam.questions.forEach(function(q,i){var n='Question '+(i+1)+': ';if(!q.text.trim()&&!q.image)e.push(n+'the question is empty.');
-    if(q.type==='mc'){if(q.options.length<2)e.push(n+'needs at least 2 choices.');q.options.forEach(function(o,j){if(!String(o).trim())e.push(n+'choice '+letter(j)+' is empty (type it or remove it).');});}
+    if(q.type==='mc'){if(q.options.length<2)e.push(n+'needs at least 2 choices.');q.options.forEach(function(o,j){if(!String(o).trim()&&!(q.optImages&&q.optImages[j]))e.push(n+'choice '+letter(j)+' is empty (type it, add a picture, or remove it).');});}
     if(q.type==='frq'){q.points=frqTotal(q);if(!q.parts||!q.parts.length)e.push(n+'add at least one part.');(q.parts||[]).forEach(function(p){if(!String(p.text).trim())e.push(n+'part ('+p.label+') has no question.');if(!(+p.points>0))e.push(n+'part ('+p.label+') needs points.');});}
     else if(q.type!=='sa'&&q.correct==null)e.push(n+'mark the correct answer.');if(!(+q.points>0))e.push(n+'points must be more than 0.');});return e;}
 function saveExam(e){
