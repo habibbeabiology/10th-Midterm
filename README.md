@@ -58,6 +58,14 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
 - **Cladogram** parts (or **Written + cladogram**): you can list the organisms (taxa), or leave the list empty so students type their own. Students click two or more organisms or groups and press **Join** to make a clade, and repeat until the tree is complete; the tool draws a standard diagonal cladogram. They click a branch to add a **shared derived character**, drawn as a red hash mark with its name. They can also split a group, move names left/right, undo, and start over.
 - You grade each FRQ part in Results: the student's writing and graph appear under the part, with a points box for each part.
 
+## How many students at once?
+
+Google lets your exam server run 30 requests at the same moment. Students only talk to the server for a split second when they save, so this is enough for about 70 students working together: each student's saves go straight to their own row without waiting for anyone else, and if the server is ever busy, the student's page quietly tries again (students don't see an error and nothing is lost: answers are always kept on the computer first).
+
+**Before exam day, run the Server check** (teacher page → My exams → bottom of the page). It sends 70 virtual students to your real server (all pressing Start within 20 seconds, then saving more often than real students) and tells you whether it coped. It creates a temporary exam and deletes it afterwards. Run it when no real exam is going on.
+
+On exam day, if possible, let the two classes press **Start** a minute or two apart.
+
 ## On exam day
 
 1. On each lab computer, open the **student link** in **Chrome or Edge**.
@@ -75,7 +83,7 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
 ## Good to know
 
 - **Power or internet cuts:** every answer is saved on the computer and online as soon as the student clicks it, and again on every Next/Back. If the internet drops, students keep working and the answers are sent when it comes back. If the power goes out, the student opens the student link again (same computer or another one) and continues from the same question after you give them their rejoin code. The time the computer was off is not counted. The Results page shows "No connection" for computers that went quiet, and how many times each student came back.
-- If a computer is broken and the student moves to another one, they may need to wait 1 minute before logging in again (this stops two computers using the same name at once).
+- If a computer is broken and the student moves to another one, they may need to wait 2 minutes before logging in again (this stops two computers using the same name at once).
 - The correct answers never leave your Google Sheet. Students cannot find them in the web page.
 - Students can only start an exam while it is **open**. Keep it closed until the exam begins, and close it afterwards. This also stops students from seeing the questions early.
 - Each name can only take an exam once (unless you delete the attempt).

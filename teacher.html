@@ -90,7 +90,10 @@ function examsView(){
         h('button',{class:'btn',title:'Make a copy with a new code',onclick:function(e){var d=busy(e.target,'Copying…');api('getExamFull',{code:x.code}).then(function(j){var c=j.exam;delete c.code;c.title=c.title+' (copy)';return api('saveExam',{exam:c});}).then(function(){d();loadExams();},function(er){d();fail(er);});}},'Copy'),
         h('button',{class:'icon-btn del',title:'Delete exam',onclick:function(){delExam(x);}},'✕')))));
   });
-  w.appendChild(h('p',{class:'small muted',style:'text-align:center;margin-top:30px'},'Everything is stored in your Google Sheet (tabs “Exams” and “Results”).'));
+  w.appendChild(h('section',{class:'card',style:'margin-top:26px'},h('div',{class:'row'},h('div',{style:'flex:1;min-width:240px'},h('h2',{style:'margin:0 0 4px'},'Server check'),
+      h('p',{class:'small muted',style:'margin:0'},'Before exam day: send virtual students to your server to see if it can handle your whole class at once. Takes about 3 minutes. Run it when no real exam is going on.')),
+    h('button',{class:'btn primary',onclick:loadTest},'Run server check'))));
+  w.appendChild(h('p',{class:'small muted',style:'text-align:center;margin-top:30px'},'Everything is stored in your Google Sheet (tabs “Exams”, “Results” and “Classes”).'));
   return w;
 }
 function openToggle(x,after){var b=h('button',{class:'pill '+(x.open?'open':'closed'),title:'Students can only start an exam while it is open',onclick:function(){
@@ -259,6 +262,53 @@ function saveExam(e){
       b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Keep editing'),h('button',{class:'btn primary',onclick:function(){c();loadExams();}},'Go to my exams')));});
   },function(er){done();fail(er);});
 }
+
+/* ================= server check (load test) ================= */
+function loadTest(){U.openModal(function(box,close){
+  var nIn=h('input',{type:'number',min:'5',max:'120',value:'70',style:'width:100px'}),mIn=h('input',{type:'number',min:'1',max:'5',value:'2',style:'width:100px'});
+  var out=h('div',{style:'margin-top:12px'}),go=h('button',{class:'btn primary'},'Start'),cancel=h('button',{class:'btn',onclick:function(){stop=true;close();}},'Close');
+  var stop=false;
+  box.appendChild(h('h2',null,'Server check'));
+  box.appendChild(h('p',{class:'small muted',style:'margin-top:0'},'Virtual students all press Start within about 20 seconds, then save answers about 2–3 times more often than real students do. A temporary exam is created and deleted at the end.'));
+  box.appendChild(h('div',{class:'row'},h('label',{class:'row small',style:'gap:6px'},'Virtual students',nIn),h('label',{class:'row small',style:'gap:6px'},'Minutes of saving',mIn)));
+  box.appendChild(out);box.appendChild(h('div',{class:'row'},cancel,go));
+  go.onclick=function(){go.disabled=true;nIn.disabled=true;mIn.disabled=true;run(Math.max(5,Math.min(120,+nIn.value||70)),Math.max(1,Math.min(5,+mIn.value||2)));};
+  function run(N,mins){
+    var st={req:0,ok:0,retry:0,gave:0,lat:[],started:0,finished:0,errs:{}},code=null,t0=Date.now(),endAt=0,live=0;
+    function call(action,body){var tries=0;return(function one(){var t=Date.now();st.req++;
+      return U.api(action,body).then(function(j){st.ok++;st.lat.push(Date.now()-t);return j;},function(e){
+        st.errs[e.message]=(st.errs[e.message]||0)+1;if(stop)throw e;if(++tries>15){st.gave++;throw e;}st.retry++;
+        return new Promise(function(r){setTimeout(r,1500+Math.random()*3500+tries*500);}).then(one);});})();}
+    function pct(a,q){if(!a.length)return 0;var b=a.slice().sort(function(x,y){return x-y;});return b[Math.min(b.length-1,Math.floor(q*b.length))];}
+    function show(phase){var avg=st.lat.length?st.lat.reduce(function(a,b){return a+b;},0)/st.lat.length:0;out.innerHTML='';
+      out.appendChild(h('div',{class:'stats'},h('div',{class:'stat'},h('b',null,phase),'status'),h('div',{class:'stat'},h('b',null,st.started+' / '+N),'started'),
+        h('div',{class:'stat'},h('b',null,st.req),'requests'),h('div',{class:'stat'},h('b',null,(avg/1000).toFixed(1)+' s'),'average reply'),
+        h('div',{class:'stat'},h('b',null,(pct(st.lat,.95)/1000).toFixed(1)+' s'),'slowest 5%'),h('div',{class:'stat',style:st.retry?'background:var(--warn2)':''},h('b',null,st.retry),'retries'),
+        h('div',{class:'stat',style:st.gave?'background:var(--bad2);color:var(--bad)':''},h('b',null,st.gave),'gave up')));}
+    var tick=setInterval(function(){if(!stop)show(endAt?(Date.now()<endAt?'Saving… '+Math.max(0,Math.round((endAt-Date.now())/1000))+' s':'Finishing…'):'Starting…');},1000);
+    var qs=[];for(var i=0;i<20;i++)qs.push({id:'q'+i,type:'mc',text:'Server check question '+(i+1),image:'',points:1,options:['A','B','C','D'],correct:0});
+    show('Preparing…');
+    api('saveExam',{exam:{title:'SERVER CHECK — safe to delete',instructions:'',minutes:30,warnings:3,access:'open',classes:[],calc:true,formulas:'ap',questions:qs}}).then(function(j){code=j.code;return api('setOpen',{code:code,open:true});}).then(function(){
+      endAt=Date.now()+20000+mins*60000;
+      var all=[];for(var k=0;k<N;k++)all.push(student(k));
+      return Promise.all(all.map(function(p){return p.catch(function(){});}));
+    }).then(function(){return api('deleteExam',{code:code});}).then(function(){clearInterval(tick);show('Done');verdict(N);},function(e){clearInterval(tick);show('Stopped');out.appendChild(h('p',{class:'wrong'},e.message));if(code)api('deleteExam',{code:code}).catch(function(){});});
+    function student(k){var name='Server check '+(k+1),ans={},ver=0,id=null;
+      return new Promise(function(r){setTimeout(r,Math.random()*20000);}).then(function(){return call('getExam',{code:code});})
+        .then(function(){return call('start',{code:code,name:name,cls:'test',layout:{order:qs.map(function(q){return q.id;}),optOrder:{},tok:U.uid()}});})
+        .then(function(j){id=j.attempt.id;st.started++;return loop();})
+        .then(function(){return call('submit',{id:id,answers:ans,ver:ver,cur:0,reason:'submitted',at:U.now()});}).then(function(){st.finished++;});
+      function loop(){if(stop||Date.now()>endAt)return Promise.resolve();
+        return new Promise(function(r){setTimeout(r,8000+Math.random()*6000);}).then(function(){ans['q'+Math.floor(Math.random()*20)]=Math.floor(Math.random()*4);ver++;
+          return call('save',{id:id,answers:ans,cur:0,ver:ver,at:U.now()});}).then(loop);}
+    }
+    function verdict(N){var p95=pct(st.lat,.95)/1000,good=!st.gave&&p95<6&&st.finished===N;
+      out.appendChild(h('div',{class:'setbox',style:good?'background:var(--ok2)':'background:var(--bad2)'},good?h('p',{style:'margin:0'},h('b',null,'✓ Your server handled '+N+' students at once.'),' Every virtual student started, saved and submitted. Retries are fine: students never see them.'):
+        h('div',null,h('p',{style:'margin:0 0 6px'},h('b',null,'⚠ The server struggled with '+N+' students at once.'),' '+st.gave+' virtual students gave up after many tries; '+st.finished+' of '+N+' finished.'),
+          h('p',{class:'small',style:'margin:0'},'What helps: start the two classes a few minutes apart (for example 9th grade first, then 10th grade), or run the check again at a quieter time of day. Real students save less often than this test, so a small number of retries is not a problem.'))));
+      var e=Object.keys(st.errs);if(e.length)out.appendChild(h('details',null,h('summary',{class:'small'},'Messages seen during the test'),h('ul',{class:'small'},e.map(function(m){return h('li',null,m+' × '+st.errs[m]);}))));}
+  }
+},{wide:true});}
 
 /* ================= classes (roster) ================= */
 function classesView(){

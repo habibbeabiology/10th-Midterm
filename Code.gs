@@ -16,8 +16,8 @@ const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Scor
 const R = { id: 0, exam: 1, name: 2, cls: 3, status: 4, score: 5, max: 6, result: 7, left: 8, started: 9, ended: 10,
   deadline: 11, updated: 12, answers: 13, viol: 14, sa: 15, forgiven: 16, warn: 17, key: 18, startMs: 19, endMs: 20,
   cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25, rejoin: 26 };
-const AWAY_MS = 15000;   // a silence longer than this counts as a power/internet cut (the timer is paused for it)
-const ONLINE_MS = 45000; // an attempt heard from within this time is still open on its computer
+const AWAY_MS = 60000;   // a silence longer than this counts as a power/internet cut (the timer is paused for it)
+const ONLINE_MS = 90000; // an attempt heard from within this time is still open on its computer
 const GRACE_MS = 120000; // answers are still accepted 2 minutes after the deadline (slow networks)
 
 /* ------------------------------------------------------------------ entry points */
@@ -33,6 +33,7 @@ function doPost(e) {
   const lock = LockService.getScriptLock();
   if (needsLock) {
     try { lock.waitLock(25000); } catch (x) { return json({ ok: false, busy: true, error: 'Server busy, trying again…', now: Date.now() }); }
+    HOLDING = true;
   }
   try {
     const out = fn(req) || {};
@@ -41,12 +42,22 @@ function doPost(e) {
   } catch (err) {
     return json({ ok: false, error: String((err && err.message) || err), now: Date.now() });
   } finally {
-    if (needsLock) lock.releaseLock();
+    if (needsLock) { HOLDING = false; lock.releaseLock(); }
   }
 }
+let HOLDING = false;
+/* Run fn while holding the script lock (only if this execution does not hold it already). */
+function withLock(fn) {
+  if (HOLDING) return fn();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000); HOLDING = true;
+  try { return fn(); } finally { HOLDING = false; lock.releaseLock(); }
+}
 
+/* Only these take the shared lock. A student's saves write only that student's own row, and rows are never
+   moved or deleted while exams run, so 70 students can save at the same time without waiting for each other. */
 const WRITES = ['rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
-  'start', 'save', 'violation', 'submit', 'continueExam', 'resume'];
+  'start'];
 
 /* ------------------------------------------------------------------ API */
 const API = {
@@ -91,6 +102,7 @@ const API = {
     if (row) sh.getRange(row, 1, 1, EXAM_COLS.length).setValues(vals);
     else sh.getRange(sh.getLastRow() + 1, 1, 1, EXAM_COLS.length).setValues(vals);
     CacheService.getScriptCache().remove('meta3:' + code);
+    CacheService.getScriptCache().remove('sx:' + code);
     rescoreExam(code);
     return { code: code };
   },
@@ -111,7 +123,8 @@ const API = {
     deleteBlob('exam:' + code);
     const rs = tab(TAB.RESULTS, RES_COLS);
     const all = rows(TAB.RESULTS, RES_COLS);
-    for (let i = all.length - 1; i >= 0; i--) if (String(all[i][R.exam]) === code) { if (all[i][R.answers] === '#blob') deleteBlob('ans:' + all[i][R.id]); rs.deleteRow(i + 2); }
+    for (let i = all.length - 1; i >= 0; i--) if (String(all[i][R.exam]) === code) { if (all[i][R.answers] === '#blob') deleteBlob('ans:' + all[i][R.id]); rs.getRange(i + 2, 1, 1, RES_COLS.length).clearContent(); }
+    CacheService.getScriptCache().remove('sx:' + code);
     CacheService.getScriptCache().remove('meta3:' + code);
     return {};
   },
@@ -130,7 +143,7 @@ const API = {
     const a = getAttempt(r.id);
     if (!a) throw new Error('Attempt not found');
     const c = r.changes || {};
-    if (c.remove) { if (a.o.bigAnswers) deleteBlob('ans:' + a.o.id); a.sh.deleteRow(a.row); return { removed: true }; }
+    if (c.remove) { if (a.o.bigAnswers) deleteBlob('ans:' + a.o.id); a.sh.getRange(a.row, 1, 1, RES_COLS.length).clearContent(); return { removed: true }; }
     const o = a.o, m = meta(o.exam);
     if (c.sa) {
       const setPts = (k, max) => { if (!(k in c.sa)) return; const v = c.sa[k];
@@ -182,15 +195,11 @@ const API = {
     let allowed = sh.getRange(row, 3).getValue() === 'yes';
     if (!allowed && r.id) { const a = getAttempt(r.id); allowed = !!(a && a.o.exam === code); }
     if (!allowed) throw new Error('This exam is not open yet. Wait for your teacher.');
-    const ex = loadExam(code);
-    return { exam: {
-      code: code, title: ex.title, instructions: ex.instructions || '', minutes: +ex.minutes, warnings: +ex.warnings || 0,
-      calc: ex.calc !== false, formulas: ex.formulas || 'ap', formulaImage: ex.formulas === 'custom' ? (ex.formulaImage || '') : '',
-      access: ex.access === 'roster' ? 'roster' : 'open', classes: ex.access === 'roster' ? rosterFor(ex.classes || []) : undefined,
-      shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
-      questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0,
-        parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
-          axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '', taxa: (p.taxa || []).slice(0, 30) })) : undefined })) } };
+    const body = studentExam(code);
+    const ex = body._ex;
+    delete body._ex;
+    body.classes = body.access === 'roster' ? rosterFor(ex.classes || []) : undefined;
+    return { exam: body };
   },
   start(r) {
     const code = String(r.code || '').toUpperCase().trim();
@@ -217,11 +226,13 @@ const API = {
     if (existingRow) {
       const a = getAttempt(String(rs.getRange(existingRow, 1).getValue()));
       const o = a.o;
+      // the same Start click arriving twice (the first reply was lost): give back the same attempt
+      if (o.status === 'in_progress' && o.layout && o.layout.tok && r.layout && r.layout.tok === o.layout.tok) return { attempt: pub(o, m) };
       if (o.status === 'unlocked') { o.status = 'in_progress'; o.lastSeen = Date.now(); putAttempt(a, m); return { attempt: pub(o, m), resumed: true }; }
       if (o.status === 'in_progress') {
         // Coming back after a power cut, possibly on another computer.
         if (Date.now() - (o.lastSeen || o.updated) < ONLINE_MS)
-          throw new Error('This exam is still open on another computer. If that computer stopped working, wait 1 minute and try again, or ask your teacher.');
+          throw new Error('This exam is still open on another computer. If that computer stopped working, wait 2 minutes and try again, or ask your teacher.');
         rejoinGate(a, m, r);
         comeBack(o); putAttempt(a, m);
         return { attempt: pub(o, m), resumed: true };
@@ -353,7 +364,7 @@ function cleanLayout(l, m) {
   const opt = {};
   Object.keys(l.optOrder || {}).forEach(id => { const q = ids[id], v = l.optOrder[id];
     if (q && Array.isArray(v) && v.length === q.n) opt[id] = v.map(x => parseInt(x, 10) || 0); });
-  return { order: order, optOrder: opt };
+  return { order: order, optOrder: opt, tok: String(l.tok || '').slice(0, 40) };
 }
 
 /* ------------------------------------------------------------------ attempts */
@@ -366,7 +377,25 @@ function getAttempt(id) {
   const o = fromRow(sh.getRange(row, 1, 1, RES_COLS.length).getValues()[0]); o.reconn = o.reconnects;
   return { sh: sh, row: row, o: o };
 }
-function putAttempt(a, m) { a.o.updated = Date.now(); a.sh.getRange(a.row, 1, 1, RES_COLS.length).setValues([toRow(a.o, m)]); }
+function putAttempt(a, m) {
+  const o = a.o;
+  o.updated = Date.now();
+  /* Another request for the same student may have finished a moment ago (e.g. a save and a "left the window"
+     report at once). Merge with what is stored now so nothing is lost: a kick or a submission is never undone. */
+  const v = a.sh.getRange(a.row, 1, 1, RES_COLS.length).getValues()[0];
+  if (String(v[R.id]) === o.id) {
+    const curStatus = String(v[R.status]);
+    if (['kicked', 'submitted', 'timeup'].indexOf(curStatus) >= 0 && o.status === 'in_progress') {
+      o.status = curStatus; o.endMs = v[R.endMs] === '' ? '' : (+v[R.endMs] || '');
+    }
+    const seen = {}; o.violations.forEach(x => { seen[x.t + '|' + x.reason] = 1; });
+    parse(v[R.viol], []).forEach(x => { if (!seen[x.t + '|' + x.reason]) o.violations.push(x); });
+    o.violations.sort((x, y) => x.t - y.t);
+    o.warn = Math.max(o.warn || 0, +v[R.warn] || 0);
+    if ((+v[R.ver] || 0) > (o.ver || 0) && v[R.answers] !== '#blob') { o.answers = parse(v[R.answers], o.answers); o.cur = +v[R.cur] || 0; o.ver = +v[R.ver]; }
+  }
+  a.sh.getRange(a.row, 1, 1, RES_COLS.length).setValues([toRow(o, m)]);
+}
 function fromRow(v) {
   return { id: String(v[R.id]), exam: String(v[R.exam]), name: uncell(v[R.name]), cls: uncell(v[R.cls]), status: String(v[R.status]),
     answers: v[R.answers] === '#blob' ? parse(getBlob('ans:' + v[R.id]), {}) : parse(v[R.answers], {}),
@@ -393,8 +422,8 @@ function toRow(o, m) {
 /* A Sheets cell holds 50,000 characters; answers with several graphs can be bigger, so those go to the Data tab. */
 function answersCell(o) {
   const j = JSON.stringify(o.answers);
-  if (j.length > 45000) { putBlob('ans:' + o.id, j); o.bigAnswers = true; return '#blob'; }
-  if (o.bigAnswers) { deleteBlob('ans:' + o.id); o.bigAnswers = false; }
+  if (j.length > 45000) { withLock(() => putBlob('ans:' + o.id, j)); o.bigAnswers = true; return '#blob'; }
+  if (o.bigAnswers) { withLock(() => deleteBlob('ans:' + o.id)); o.bigAnswers = false; }
   return j;
 }
 function score(o, m) {
@@ -442,6 +471,31 @@ function rescoreExam(code) {
 }
 
 /* ------------------------------------------------------------------ exams */
+/* The student copy of an exam (no answer key), kept in the cache so 70 students opening it at once don't all read the sheet. */
+function studentExam(code) {
+  const c = CacheService.getScriptCache(), head = c.get('sx:' + code);
+  if (head) {
+    const keys = []; for (let i = 0; i < +head; i++) keys.push('sx:' + code + ':' + i);
+    const got = c.getAll(keys);
+    if (keys.every(k => got[k] != null)) { const b = JSON.parse(keys.map(k => got[k]).join('')); b._ex = { classes: b._classes || [] }; delete b._classes; return b; }
+  }
+  const ex = loadExam(code);
+  const b = {
+    code: code, title: ex.title, instructions: ex.instructions || '', minutes: +ex.minutes, warnings: +ex.warnings || 0,
+    calc: ex.calc !== false, formulas: ex.formulas || 'ap', formulaImage: ex.formulas === 'custom' ? (ex.formulaImage || '') : '',
+    access: ex.access === 'roster' ? 'roster' : 'open', shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
+    questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0,
+      parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
+        axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '', taxa: (p.taxa || []).slice(0, 30) })) : undefined }))
+  };
+  try {
+    const s = JSON.stringify(Object.assign({ _classes: ex.classes || [] }, b)), parts = {}; let n = 0;
+    for (let i = 0; i < s.length; i += 90000) parts['sx:' + code + ':' + (n++)] = s.slice(i, i + 90000);
+    if (n <= 40) { c.putAll(parts, 21600); c.put('sx:' + code, String(n), 21600); }
+  } catch (x) {}
+  b._ex = ex;
+  return b;
+}
 function loadExam(code) { const s = getBlob('exam:' + String(code).toUpperCase()); return s ? JSON.parse(s) : null; }
 function meta(code) {
   const c = CacheService.getScriptCache(), k = 'meta3:' + code, s = c.get(k);

@@ -38,6 +38,11 @@ function exitFS(){expectingExit=true;setTimeout(function(){expectingExit=false;}
 function monitoring(){return L&&L.phase==='exam';}
 function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
 
+/* Keep trying when the server is busy or the internet blinks (70 students pressing Start at once). */
+function patient(action,body,onWait,tries){tries=tries||0;
+  return U.api(action,body).catch(function(e){if(e.server||tries>=15)throw e;if(onWait)onWait(tries);
+    return new Promise(function(r){setTimeout(r,1500+Math.random()*3500+tries*500);}).then(function(){return patient(action,body,onWait,tries+1);});});}
+
 /* ---------- connection badge ---------- */
 var NET={ok:['Saved ✓',''],saving:['Saving…',''],off:['No internet — your answers are kept on this computer. Keep working.',' off']};
 function setNet(s){net=s;var b=document.getElementById('net');if(b){b.textContent=NET[s][0];b.className='netbadge'+NET[s][1];}}
@@ -58,7 +63,7 @@ function flush(){
 }
 function scheduleSave(ms){clearTimeout(typeT);typeT=setTimeout(flush,ms);}
 /* heartbeat: lets the server know this computer is still on (used to pause the clock after a power cut) */
-setInterval(function(){if(monitoring()&&!saving&&Date.now()-lastSave>25000){dirty=true;flush();}},5000);
+setInterval(function(){if(monitoring()&&!saving&&Date.now()-lastSave>40000){dirty=true;flush();}},5000);
 window.addEventListener('online',function(){if(monitoring()&&dirty)flush();});
 function applyServer(a){if(!a||!L)return;
   if(a.status==='kicked'&&L.phase==='exam')lockLocal(L.kickReason||'You left the exam window');
@@ -164,7 +169,7 @@ function codeScreen(){
   var msg=h('p',{style:'color:var(--bad);font-weight:600;min-height:1.5em'}),btn;
   function go(){var code=inp.value.trim().toUpperCase();if(code.length<4){msg.textContent='Type the exam code from the board.';return;}
     btn.disabled=true;msg.textContent='';btn.textContent='Checking…';
-    U.api('getExam',{code:code}).then(function(j){E=j.exam;render();},function(e){btn.disabled=false;btn.textContent='Continue';msg.textContent=e.message;});}
+    patient('getExam',{code:code},function(){msg.textContent='The server is busy. Trying again…';}).then(function(j){E=j.exam;render();},function(e){btn.disabled=false;btn.textContent='Continue';msg.textContent=e.message;});}
   inp.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
   btn=h('button',{class:'btn primary big',onclick:go},'Continue');
   setTimeout(function(){inp.focus();},30);
@@ -190,9 +195,9 @@ function startScreen(){
     else if(!name.value.trim()){msg.textContent='Please type your name.';name.focus();return;}if(!agree.checked){msg.textContent='Please tick “I understand the rules”.';return;}
     if(!(document.fullscreenEnabled||document.webkitFullscreenEnabled)){msg.textContent='This browser cannot go full screen. Please use Google Chrome or Microsoft Edge.';return;}
     btn.disabled=true;btn.textContent='Starting…';msg.textContent='';
-    var order=E.questions.map(function(q){return q.id;});if(E.shuffleQ)order=shuffle(order);
+    var tok=U.uid()+U.uid();var order=E.questions.map(function(q){return q.id;});if(E.shuffleQ)order=shuffle(order);
     var optOrder={};E.questions.forEach(function(q){if(q.type==='mc'){var idx=q.options.map(function(_,i){return i;});optOrder[q.id]=E.shuffleO?shuffle(idx):idx;}});
-    enterFS().then(function(){return U.api('start',{code:E.code,name:name.value.trim(),cls:cls.value.trim(),sid:roster?nameSel.value:undefined,pin:roster?pin.value.trim():undefined,layout:{order:order,optOrder:optOrder},rejoinCode:rcode.value.replace(/\D/g,'')});}).then(function(j){
+    enterFS().then(function(){return patient('start',{code:E.code,name:name.value.trim(),cls:cls.value.trim(),sid:roster?nameSel.value:undefined,pin:roster?pin.value.trim():undefined,layout:{order:order,optOrder:optOrder,tok:tok},rejoinCode:rcode.value.replace(/\D/g,'')},function(){msg.textContent='The server is busy. Trying again… (do not close this page)';});}).then(function(j){
       var a=j.attempt,lay=a.layout;
       if(lay&&lay.order&&lay.order.length===E.questions.length){order=lay.order;optOrder=Object.assign(optOrder,lay.optOrder||{});}
       L={id:a.id,code:E.code,exam:E,order:order,optOrder:optOrder,answers:a.answers||{},cur:Math.min(a.cur||0,order.length-1),ver:a.ver||0,deadline:a.deadline,lastTick:U.now(),warningsUsed:a.warningsUsed||0,phase:'exam',name:a.name,cls:a.cls};
@@ -224,9 +229,9 @@ function setPart(q,p,key,v){var all=L.answers[q.id]&&typeof L.answers[q.id]==='o
   if(v==null||v===''||(key==='t'&&!String(v).trim()))delete e[key];else e[key]=v;
   if(e.t||e.g||e.c)all[p.id]=e;else delete all[p.id];
   if(Object.keys(all).length)L.answers[q.id]=all;else delete L.answers[q.id];
-  L.ver=(L.ver||0)+1;dirty=true;save();setNet('saving');scheduleSave(1500);
+  L.ver=(L.ver||0)+1;dirty=true;save();setNet('saving');scheduleSave(2500);
   var c=document.getElementById('anscount');if(c)c.textContent='Answered '+answered()+' / '+L.order.length;}
-function setAnswer(q,v,typing){if(v===''||v==null)delete L.answers[q.id];else L.answers[q.id]=v;L.ver=(L.ver||0)+1;dirty=true;save();setNet('saving');scheduleSave(typing?1500:250);}
+function setAnswer(q,v,typing){if(v===''||v==null)delete L.answers[q.id];else L.answers[q.id]=v;L.ver=(L.ver||0)+1;dirty=true;save();setNet('saving');scheduleSave(typing?2500:2000);}
 function examScreen(){
   var n=L.order.length;if(L.cur>=n)L.cur=n-1;var q=qById(L.order[L.cur]);
   var wrap=h('div');
