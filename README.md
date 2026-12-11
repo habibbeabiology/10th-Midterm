@@ -39,6 +39,16 @@ You only do this once (about 15 minutes). After that, you make every exam from t
 
 ---
 
+## Classes and PINs
+
+In the teacher page, open **My classes** → **+ New class**, give it a name and paste the student list (one name per line). Every student gets a 4-digit PIN. Click **Print PIN cards**, cut them out and hand them out. Editing the list keeps existing PINs; **New PIN** replaces one student's PIN.
+
+In each exam, **Who can take this exam** is either *Only students in my classes* (students pick their class and name and type their PIN; 5 wrong PINs locks that name for 5 minutes) or *Anyone with the exam code* (students type their name). For class exams, Results shows who has **not started yet**.
+
+## Calculator and formula sheet
+
+Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choice: the built-in AP Biology sheet, your own picture, or none. Students open both from buttons at the top of the exam. They stay inside the exam window, so using them never counts as leaving. The built-in sheet follows the current (2019-revised) College Board AP Biology Equations and Formulas sheet; compare it with your official copy once before the exam.
+
 ## Question types
 
 - **Multiple choice (MCQ)** and **True / False**: marked automatically.

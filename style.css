@@ -163,3 +163,33 @@ pre.sample{background:var(--bg);border-radius:8px;padding:10px 12px;font-size:13
 .cpanel{margin-top:6px}
 .ctrait{display:inline-flex;align-items:center;gap:4px;background:var(--bad2);color:var(--bad);font-weight:700;font-size:14px;border-radius:99px;padding:3px 4px 3px 11px}
 .ctrait button{border:0;background:none;color:var(--bad);font-size:17px;line-height:1;padding:0 5px}
+/* calculator + formula sheet panels */
+.fpanel{position:fixed;z-index:60;background:#fff;border:1px solid #b9c3d0;border-radius:14px;box-shadow:0 18px 50px rgba(20,26,36,.28);display:flex;flex-direction:column;max-height:calc(100vh - 90px)}
+.fphead{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);cursor:move;background:var(--bg);border-radius:14px 14px 0 0;touch-action:none;user-select:none}
+.fpx{border:0;background:none;font-size:24px;line-height:1;color:var(--muted);padding:0 4px;min-width:36px;min-height:36px}
+.fcalc{right:24px;bottom:24px;width:330px}
+.cbody{padding:12px;outline:none}
+.cbody:focus-visible{box-shadow:inset 0 0 0 2px var(--acc)}
+.cscreen{background:#10251f;color:#eafff7;border-radius:10px;padding:10px 12px;margin-bottom:10px;min-height:76px;font-variant-numeric:tabular-nums}
+.cdisp{font:500 18px ui-monospace,Consolas,monospace;word-break:break-all;min-height:24px;opacity:.85}
+.cres{font:700 26px ui-monospace,Consolas,monospace;text-align:right;min-height:32px}
+.cpad{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.ck{border:1px solid var(--line);background:#fff;border-radius:8px;min-height:44px;font-size:17px;font-weight:600;color:var(--ink)}
+.ck:hover{border-color:#9fb0c4}.ck.op{background:var(--acc2);color:var(--acc)}.ck.eq{background:var(--acc);color:#fff;border-color:var(--acc)}.ck.clr{color:var(--bad)}
+.fsheet{right:24px;top:80px;width:min(520px,calc(100vw - 48px))}
+.fsbody{overflow:auto;padding:4px 16px 16px}
+.fsbody h3{font-size:15px;margin:16px 0 6px;color:var(--acc);border-bottom:1px solid var(--line);padding-bottom:3px}
+.fx{margin:5px 0;font-size:16px}.fv{margin:4px 0;font-size:13px;color:var(--muted)}
+.ftab{font-size:14px;margin:6px 0}.ftab th,.ftab td{padding:4px 6px;text-align:center}.ftab tbody th{text-align:left;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}
+.toolbtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-weight:600}
+.toolbtn.on{background:var(--acc2);border-color:#a8d5c8;color:var(--acc)}
+/* PIN cards (print) */
+#printarea{display:none}
+@media print{body.printing>*:not(#printarea){display:none!important}body.printing #printarea{display:block}
+ .pincards{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pincard{border:1.5px dashed #777;border-radius:8px;padding:14px;break-inside:avoid;font:15px system-ui,sans-serif}
+ .pincard b{font-size:18px}.pincard .pin{font:800 30px ui-monospace,monospace;letter-spacing:.2em;margin-top:6px}}
+.setbox{background:var(--bg);border-radius:10px;padding:12px;margin:10px 0}
+/* on wide screens the formula sheet docks to the right and the question moves left */
+body.sheet-docked .exam-main{margin-left:24px;margin-right:calc(min(520px,40vw) + 40px);max-width:none}
+body.sheet-docked .fsheet{top:64px;bottom:14px;right:14px;left:auto!important;width:min(520px,40vw);max-height:none}
+.fcalc{right:auto;left:24px}

@@ -141,8 +141,16 @@ function resumeHere(btn,msg,code){
   });
 }
 
+/* ---------- calculator + formula sheet (inside the exam window, so using them is allowed) ---------- */
+var calcP=null,formP=null;
+function toggleCalc(){if(calcP){calcP.remove();calcP=null;}else{calcP=U.calculator(function(){calcP=null;render();});document.body.appendChild(calcP);}render();}
+function dock(){document.body.classList.toggle('sheet-docked',!!formP&&innerWidth>=1100);}
+window.addEventListener('resize',dock);
+function toggleForm(){if(formP){formP.remove();formP=null;}else{formP=U.formulaPanel(E,function(){formP=null;dock();render();});document.body.appendChild(formP);}dock();render();}
+function closeTools(){if(calcP){calcP.remove();calcP=null;}if(formP){formP.remove();formP=null;}dock();}
+
 /* ---------- screens ---------- */
-function render(){var a=U.app();a.innerHTML='';a.className='student';
+function render(){var a=U.app();a.innerHTML='';a.className='student';if(!L||L.phase!=='exam')closeTools();
   if(!L)a.appendChild(E?startScreen():codeScreen());
   else if(L.phase==='exam')a.appendChild(examScreen());
   else if(L.phase==='resume')a.appendChild(resumeScreen());
@@ -167,17 +175,24 @@ function codeScreen(){
 }
 function startScreen(){
   var maxPts=E.questions.reduce(function(s,q){return s+(+q.points||0);},0),w=E.warnings||0;
+  var roster=E.access==='roster',classes=E.classes||[];
   var name=h('input',{type:'text',dir:'auto',placeholder:'First and last name',maxlength:'60',style:'font-size:18px'}),cls=h('input',{type:'text',dir:'auto',placeholder:'e.g. 10B',maxlength:'30',style:'font-size:18px'});
+  var clsSel=h('select',{style:'font-size:18px',onchange:fillNames}),nameSel=h('select',{style:'font-size:18px'}),pin=h('input',{type:'password',inputmode:'numeric',maxlength:'6',autocomplete:'off',placeholder:'••••',style:'font-size:22px;letter-spacing:.3em;max-width:180px'});
+  if(roster){if(classes.length!==1)clsSel.appendChild(h('option',{value:''},'— choose your class —'));classes.forEach(function(c,i){clsSel.appendChild(h('option',{value:String(i)},c.name));});}
+  function fillNames(){nameSel.innerHTML='';var c=classes[+clsSel.value];if(clsSel.value===''||!c){nameSel.appendChild(h('option',{value:''},'— choose your class first —'));return;}
+    nameSel.appendChild(h('option',{value:''},'— choose your name —'));c.students.slice().sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(st){nameSel.appendChild(h('option',{value:st.id,dir:'auto'},st.name));});}
+  if(roster)fillNames();
   var agree=h('input',{type:'checkbox'}),msg=h('p',{style:'color:var(--bad);font-weight:600;min-height:1em'}),btn;
   var rcode=h('input',{type:'text',inputmode:'numeric',maxlength:'4',placeholder:'4-digit code',autocomplete:'off',style:'font-size:22px;max-width:200px;letter-spacing:.2em'});
   var rbox=h('div',{class:'rules',style:'display:none;background:var(--warn2);border-color:#f0d29a'},h('h3',{style:'color:var(--warn)'},'Welcome back!'),
     h('p',{style:'margin:4px 0 10px'},'You already started this exam. Your answers are saved and your time is paused. Ask your teacher for your rejoin code and type it here:'),rcode);
-  function go(){if(!name.value.trim()){msg.textContent='Please type your name.';name.focus();return;}if(!agree.checked){msg.textContent='Please tick “I understand the rules”.';return;}
+  function go(){if(roster){if(!nameSel.value){msg.textContent='Choose your class and your name.';return;}if(!/^\d{4,6}$/.test(pin.value.trim())){msg.textContent='Type your PIN from your PIN card.';pin.focus();return;}}
+    else if(!name.value.trim()){msg.textContent='Please type your name.';name.focus();return;}if(!agree.checked){msg.textContent='Please tick “I understand the rules”.';return;}
     if(!(document.fullscreenEnabled||document.webkitFullscreenEnabled)){msg.textContent='This browser cannot go full screen. Please use Google Chrome or Microsoft Edge.';return;}
     btn.disabled=true;btn.textContent='Starting…';msg.textContent='';
     var order=E.questions.map(function(q){return q.id;});if(E.shuffleQ)order=shuffle(order);
     var optOrder={};E.questions.forEach(function(q){if(q.type==='mc'){var idx=q.options.map(function(_,i){return i;});optOrder[q.id]=E.shuffleO?shuffle(idx):idx;}});
-    enterFS().then(function(){return U.api('start',{code:E.code,name:name.value.trim(),cls:cls.value.trim(),layout:{order:order,optOrder:optOrder},rejoinCode:rcode.value.replace(/\D/g,'')});}).then(function(j){
+    enterFS().then(function(){return U.api('start',{code:E.code,name:name.value.trim(),cls:cls.value.trim(),sid:roster?nameSel.value:undefined,pin:roster?pin.value.trim():undefined,layout:{order:order,optOrder:optOrder},rejoinCode:rcode.value.replace(/\D/g,'')});}).then(function(j){
       var a=j.attempt,lay=a.layout;
       if(lay&&lay.order&&lay.order.length===E.questions.length){order=lay.order;optOrder=Object.assign(optOrder,lay.optOrder||{});}
       L={id:a.id,code:E.code,exam:E,order:order,optOrder:optOrder,answers:a.answers||{},cur:Math.min(a.cur||0,order.length-1),ver:a.ver||0,deadline:a.deadline,lastTick:U.now(),warningsUsed:a.warningsUsed||0,phase:'exam',name:a.name,cls:a.cls};
@@ -192,7 +207,7 @@ function startScreen(){
     h('h1',{dir:'auto'},E.title),
     h('div',{class:'facts'},h('span',{class:'fact'},'⏱ '+E.minutes+' minutes'),h('span',{class:'fact'},E.questions.length+' questions'),h('span',{class:'fact'},maxPts+' points')),
     E.instructions?h('p',{dir:'auto',style:'white-space:pre-wrap'},E.instructions):null,
-    h('div',{class:'grid2'},U.field('Your full name',name),U.field('Class',cls)),
+    roster?h('div',null,h('div',{class:'grid2'},U.field('Your class',clsSel),U.field('Your name',nameSel)),U.field('Your PIN (on your PIN card)',pin)):h('div',{class:'grid2'},U.field('Your full name',name),U.field('Class',cls)),
     h('div',{class:'rules'},h('h3',null,'⚠ Important rules'),h('ul',null,
       h('li',null,'The exam opens in ',h('b',null,'full screen'),'.'),
       h('li',null,h('b',null,'Do NOT leave the exam window.'),' Do not switch tabs, open other programs, press Esc or the Windows key, or close the browser.'),
@@ -217,6 +232,8 @@ function examScreen(){
   var wrap=h('div');
   wrap.appendChild(h('div',{class:'examtop'},h('span',{class:'t',dir:'auto'},E.title),h('span',{class:'muted',dir:'auto'},L.name),h('span',{class:'spacer'}),
     h('span',{id:'net',class:'netbadge'+NET[net][1]},NET[net][0]),
+    E.calc!==false?h('button',{class:'toolbtn'+(calcP?' on':''),onclick:toggleCalc},'🖩 Calculator'):null,
+    E.formulas&&E.formulas!=='none'?h('button',{class:'toolbtn'+(formP?' on':''),onclick:toggleForm},'📄 Formula sheet'):null,
     h('span',{class:'muted',id:'anscount'},'Answered '+answered()+' / '+n),h('span',{id:'timer',class:'timer'+(L.deadline-U.now()<5*60000?' low':'')},'⏱ '+U.fmtLeft(L.deadline-U.now())),
     h('button',{class:'btn primary',onclick:submitModal},'Submit exam')));
   var m=h('div',{class:'exam-main'});

@@ -235,5 +235,116 @@ U.cladoEditor=function(opt){
   return h('div',{class:'gtool'},bar,hint,box,msg,panel);
 };
 
+/* ---------------- Scientific calculator (the AP Biology exam allows four-function or scientific) ---------------- */
+function calcEval(s,ans){
+  var i=0;
+  function eat(c){if(s.substr(i,c.length)===c){i+=c.length;return true;}return false;}
+  function num(){var m=/^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));if(!m)return null;i+=m[0].length;return parseFloat(m[0]);}
+  function close(){eat(')');}
+  function primary(){var n=num(),v;if(n!==null)return n;
+    if(eat('π'))return Math.PI;if(eat('Ans'))return ans;
+    if(eat('√('))return v=expr(),close(),Math.sqrt(v);
+    if(eat('log('))return v=expr(),close(),Math.log10(v);
+    if(eat('ln('))return v=expr(),close(),Math.log(v);
+    if(eat('e^('))return v=expr(),close(),Math.exp(v);
+    if(eat('('))return v=expr(),close(),v;
+    if(eat('e'))return Math.E;
+    throw new Error('syntax');}
+  function post(){var v=primary();for(;;){if(eat('²'))v=v*v;else if(eat('%'))v=v/100;else return v;}}
+  function power(){var b=post();return eat('^')?Math.pow(b,unary()):b;}
+  function unary(){if(eat('−')||eat('-'))return -unary();if(eat('+'))return unary();return power();}
+  function term(){var v=unary();for(;;){if(eat('×')||eat('*'))v*=unary();else if(eat('÷')||eat('/'))v/=unary();
+    else if(i<s.length&&/[\d.(π√leA]/.test(s[i]))v*=unary();else return v;}}
+  function expr(){var v=term();for(;;){if(eat('+'))v+=term();else if(eat('−')||eat('-'))v-=term();else return v;}}
+  var v=expr();if(i<s.length||!isFinite(v))throw new Error('syntax');return v;
+}
+function calcFmt(v){var a=Math.abs(v);if(a!==0&&(a>=1e10||a<1e-6))return v.toExponential(6).replace(/\.?0+e/,'e');return String(+v.toPrecision(10));}
+U.calcEval=calcEval;U.calcFmt=calcFmt;
+function floatPanel(title,cls,body,onClose){
+  var head=h('div',{class:'fphead'},h('b',null,title),h('span',{class:'spacer'}),h('button',{type:'button',class:'fpx',title:'Close','aria-label':'Close',onclick:function(){p.remove();if(onClose)onClose();}},'×'));
+  var p=h('div',{class:'fpanel '+cls},head,body);
+  var d=null;head.addEventListener('pointerdown',function(e){if(e.target.closest('button'))return;var r=p.getBoundingClientRect();d={dx:e.clientX-r.left,dy:e.clientY-r.top};head.setPointerCapture(e.pointerId);});
+  head.addEventListener('pointermove',function(e){if(!d)return;var x=Math.max(0,Math.min(innerWidth-80,e.clientX-d.dx)),y=Math.max(0,Math.min(innerHeight-40,e.clientY-d.dy));p.style.left=x+'px';p.style.top=y+'px';p.style.right='auto';p.style.bottom='auto';});
+  head.addEventListener('pointerup',function(){d=null;});
+  return p;
+}
+U.calculator=function(onClose){
+  var toks=[],ans=0,done=false,disp=h('div',{class:'cdisp',dir:'ltr'}),res=h('div',{class:'cres',dir:'ltr'});
+  function show(){disp.textContent=toks.join('')||'0';}
+  function press(k){
+    if(k==='C'){toks=[];res.textContent='';done=false;return show();}
+    if(k==='⌫'){if(done){done=false;}toks.pop();return show();}
+    if(k==='='){if(!toks.length)return;try{ans=calcEval(toks.join(''),ans);res.textContent='= '+calcFmt(ans);done=true;}catch(e){res.textContent='Error — check the expression';}return show();}
+    if(done){done=false;toks=/^[+−×÷^²%]/.test(k)?['Ans']:[];}
+    toks.push(k);show();
+  }
+  var K=[['C','C'],['⌫','⌫'],['(','('],[')',')'],
+         ['x²','²'],['xʸ','^'],['√','√('],['÷','÷'],
+         ['7','7'],['8','8'],['9','9'],['×','×'],
+         ['4','4'],['5','5'],['6','6'],['−','−'],
+         ['1','1'],['2','2'],['3','3'],['+','+'],
+         ['0','0'],['.','.'],['(−)','−'],['=','='],
+         ['log','log('],['ln','ln('],['eˣ','e^('],['π','π'],
+         ['×10ⁿ','×10^('],['%','%'],['Ans','Ans']];
+  var pad=h('div',{class:'cpad'},K.map(function(k){return h('button',{type:'button',class:'ck'+(k[0]==='='?' eq':/^[÷×−+]$/.test(k[0])?' op':k[0]==='C'?' clr':''),onclick:function(){press(k[1]);}},k[0]);}));
+  var body=h('div',{class:'cbody',tabindex:'0'},h('div',{class:'cscreen'},disp,res),pad,h('div',{class:'ghint',style:'margin:6px 0 0'},'You can also type with the keyboard. Enter = equals.'));
+  body.addEventListener('keydown',function(e){if(e.ctrlKey||e.metaKey||e.altKey)return;var k=e.key,map={'*':'×','/':'÷','-':'−','+':'+','^':'^','(':'(',')':')','.':'.','%':'%',Enter:'=','=':'=',Backspace:'⌫',Delete:'C'};
+    if(/^\d$/.test(k)){press(k);e.preventDefault();}else if(map[k]){press(map[k]);e.preventDefault();}});
+  show();var p=floatPanel('Calculator','fcalc',body,onClose);setTimeout(function(){body.focus();},0);return p;
+};
+/* ---------------- AP Biology formula sheet ---------------- */
+function F(html){var d=document.createElement('div');d.innerHTML=html;return d;}   // fixed text written here, never user data
+var CHI=[[1,3.84,6.63],[2,5.99,9.21],[3,7.81,11.34],[4,9.49,13.28],[5,11.07,15.09],[6,12.59,16.81],[7,14.07,18.48],[8,15.51,20.09]];
+U.formulaContent=function(){return F(
+ '<h3>Statistical analysis and probability</h3>'+
+ '<p class="fx">Mean: x̄ = (1/n) Σ x<sub>i</sub></p>'+
+ '<p class="fx">Standard deviation: s = √[ Σ(x<sub>i</sub> − x̄)² / (n − 1) ]</p>'+
+ '<p class="fx">Standard error of the mean: SE<sub>x̄</sub> = s / √n</p>'+
+ '<p class="fx">Chi-square: χ² = Σ (o − e)² / e</p>'+
+ '<p class="fv">x̄ = sample mean · n = sample size · s = sample standard deviation · o = observed results · e = expected results · Σ = sum of all</p>'+
+ '<p class="fv">Degrees of freedom = number of distinct possible outcomes − 1</p>'+
+ '<table class="ftab"><thead><tr><th>Degrees of freedom</th>'+CHI.map(function(r){return'<th>'+r[0]+'</th>';}).join('')+'</tr></thead><tbody>'+
+ '<tr><th>p = 0.05</th>'+CHI.map(function(r){return'<td>'+r[1]+'</td>';}).join('')+'</tr><tr><th>p = 0.01</th>'+CHI.map(function(r){return'<td>'+r[2]+'</td>';}).join('')+'</tr></tbody></table>'+
+ '<p class="fv">Critical values of χ²</p>'+
+ '<p class="fx">Mode = the value that occurs most often · Median = the middle value · Range = largest value − smallest value</p>'+
+ '<h3>Laws of probability</h3>'+
+ '<p class="fx">If A and B are mutually exclusive: P(A or B) = P(A) + P(B)</p>'+
+ '<p class="fx">If A and B are independent: P(A and B) = P(A) × P(B)</p>'+
+ '<h3>Hardy-Weinberg</h3>'+
+ '<p class="fx">p + q = 1 &nbsp;&nbsp;&nbsp; p² + 2pq + q² = 1</p>'+
+ '<p class="fv">p = frequency of allele 1 · q = frequency of allele 2</p>'+
+ '<h3>Metric prefixes</h3>'+
+ '<table class="ftab"><tbody><tr><th>giga (G)</th><td>10⁹</td><th>centi (c)</th><td>10⁻²</td></tr><tr><th>mega (M)</th><td>10⁶</td><th>milli (m)</th><td>10⁻³</td></tr>'+
+ '<tr><th>kilo (k)</th><td>10³</td><th>micro (μ)</th><td>10⁻⁶</td></tr><tr><th></th><td></td><th>nano (n)</th><td>10⁻⁹</td></tr><tr><th></th><td></td><th>pico (p)</th><td>10⁻¹²</td></tr></tbody></table>'+
+ '<h3>Rate and growth</h3>'+
+ '<p class="fx">Rate = dY / dt</p>'+
+ '<p class="fx">Population growth: dN/dt = B − D</p>'+
+ '<p class="fx">Exponential growth: dN/dt = r<sub>max</sub> N</p>'+
+ '<p class="fx">Logistic growth: dN/dt = r<sub>max</sub> N ( (K − N) / K )</p>'+
+ '<p class="fv">dY = amount of change · dt = change in time · B = birth rate · D = death rate · N = population size · K = carrying capacity · r<sub>max</sub> = maximum per capita growth rate of the population</p>'+
+ '<h3>Simpson’s diversity index</h3>'+
+ '<p class="fx">Diversity index = 1 − Σ (n / N)²</p>'+
+ '<p class="fv">n = total number of organisms of a particular species · N = total number of organisms of all species</p>'+
+ '<h3>Water potential (Ψ)</h3>'+
+ '<p class="fx">Ψ = Ψ<sub>P</sub> + Ψ<sub>S</sub></p>'+
+ '<p class="fx">Solute potential: Ψ<sub>S</sub> = −iCRT</p>'+
+ '<p class="fv">Ψ<sub>P</sub> = pressure potential · Ψ<sub>S</sub> = solute potential · i = ionization constant (1.0 for sucrose, which does not ionize in water) · C = molar concentration · R = pressure constant = 0.0831 liter·bars/(mole·K) · T = temperature in kelvin (°C + 273)</p>'+
+ '<p class="fv">The water potential of pure water in an open container is 0 bars; in an open container Ψ<sub>P</sub> = 0.</p>'+
+ '<h3>Surface area and volume</h3>'+
+ '<table class="ftab"><tbody>'+
+ '<tr><th>Sphere</th><td>V = (4/3) π r³</td><td>SA = 4 π r²</td></tr>'+
+ '<tr><th>Rectangular solid</th><td>V = l w h</td><td>SA = sum of the areas of all faces</td></tr>'+
+ '<tr><th>Cylinder</th><td>V = π r² h</td><td>SA = 2 π r h + 2 π r²</td></tr>'+
+ '<tr><th>Cube</th><td>V = s³</td><td>SA = 6 s²</td></tr></tbody></table>'+
+ '<p class="fv">r = radius · l = length · h = height · w = width · s = length of one side of a cube · V = volume · SA = surface area</p>'+
+ '<h3>pH</h3>'+
+ '<p class="fx">pH = −log [H⁺]</p>');};
+U.formulaPanel=function(cfg,onClose){
+  var body=h('div',{class:'fsbody'});
+  if(cfg&&cfg.formulas==='custom'&&cfg.formulaImage)body.appendChild(h('img',{src:cfg.formulaImage,alt:'Formula sheet',style:'width:100%;display:block'}));
+  else body.appendChild(U.formulaContent());
+  return floatPanel('Formula sheet','fsheet',body,onClose);
+};
+
 G.U=U;
 })(window);

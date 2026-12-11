@@ -7,7 +7,8 @@
  * You do not need to edit anything in this file.
  */
 
-const TAB = { EXAMS: 'Exams', RESULTS: 'Results', DATA: 'Data (do not edit)' };
+const TAB = { EXAMS: 'Exams', RESULTS: 'Results', DATA: 'Data (do not edit)', ROSTER: 'Classes' };
+const ROSTER_COLS = ['Student ID', 'Class', 'Name', 'PIN'];
 const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated'];
 const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Score', 'Max', 'Result', 'Times left window',
   'Started', 'Ended', 'Deadline ms', 'Updated ms', 'Answers', 'Violations', 'Short answer points', 'Forgiven',
@@ -44,7 +45,7 @@ function doPost(e) {
   }
 }
 
-const WRITES = ['setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
+const WRITES = ['rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
   'start', 'save', 'violation', 'submit', 'continueExam', 'resume'];
 
 /* ------------------------------------------------------------------ API */
@@ -89,7 +90,7 @@ const API = {
     const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now())]];
     if (row) sh.getRange(row, 1, 1, EXAM_COLS.length).setValues(vals);
     else sh.getRange(sh.getLastRow() + 1, 1, 1, EXAM_COLS.length).setValues(vals);
-    CacheService.getScriptCache().remove('meta2:' + code);
+    CacheService.getScriptCache().remove('meta3:' + code);
     rescoreExam(code);
     return { code: code };
   },
@@ -111,7 +112,7 @@ const API = {
     const rs = tab(TAB.RESULTS, RES_COLS);
     const all = rows(TAB.RESULTS, RES_COLS);
     for (let i = all.length - 1; i >= 0; i--) if (String(all[i][R.exam]) === code) { if (all[i][R.answers] === '#blob') deleteBlob('ans:' + all[i][R.id]); rs.deleteRow(i + 2); }
-    CacheService.getScriptCache().remove('meta2:' + code);
+    CacheService.getScriptCache().remove('meta3:' + code);
     return {};
   },
   results(r) {
@@ -152,6 +153,26 @@ const API = {
     return { attempt: o };
   },
 
+  /* ---------- classes (roster) ---------- */
+  rosterList(r) { auth(r); return { students: rosterRows() }; },
+  rosterSave(r) {
+    auth(r);
+    const cls = clean(r.cls, 40); if (!cls) throw new Error('Give the class a name.');
+    const seen = {}, names = (r.names || []).map(n => clean(n, 60)).filter(n => n && !seen[norm(n)] && (seen[norm(n)] = 1)).slice(0, 80);
+    const all = rosterRows(), from = r.oldCls ? clean(r.oldCls, 40) : cls;
+    const old = {}; all.filter(x => x.cls === from).forEach(x => { old[norm(x.name)] = x; });
+    const mine = names.map(n => { const o = old[norm(n)]; return o ? { id: o.id, cls: cls, name: n, pin: o.pin } : { id: 's' + Utilities.getUuid().replace(/-/g, '').slice(0, 10), cls: cls, name: n, pin: pin4() }; });
+    writeRoster(all.filter(x => x.cls !== from && x.cls !== cls).concat(mine));
+    return { students: rosterRows() };
+  },
+  rosterDeleteClass(r) { auth(r); writeRoster(rosterRows().filter(x => x.cls !== String(r.cls))); return { students: rosterRows() }; },
+  rosterNewPin(r) {
+    auth(r);
+    const all = rosterRows(), st = all.filter(x => x.id === String(r.id))[0]; if (!st) throw new Error('Student not found');
+    st.pin = pin4(); writeRoster(all); CacheService.getScriptCache().remove('pinfail:' + st.id);
+    return { students: rosterRows() };
+  },
+
   /* ---------- students ---------- */
   getExam(r) {
     const code = String(r.code || '').toUpperCase().trim();
@@ -164,6 +185,8 @@ const API = {
     const ex = loadExam(code);
     return { exam: {
       code: code, title: ex.title, instructions: ex.instructions || '', minutes: +ex.minutes, warnings: +ex.warnings || 0,
+      calc: ex.calc !== false, formulas: ex.formulas || 'ap', formulaImage: ex.formulas === 'custom' ? (ex.formulaImage || '') : '',
+      access: ex.access === 'roster' ? 'roster' : 'open', classes: ex.access === 'roster' ? rosterFor(ex.classes || []) : undefined,
       shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
       questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0,
         parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
@@ -175,10 +198,20 @@ const API = {
     const row = findRow(sh, 0, code);
     if (!row) throw new Error('Exam code not found.');
     if (sh.getRange(row, 3).getValue() !== 'yes') throw new Error('This exam is not open yet. Wait for your teacher.');
-    const name = clean(r.name, 60), cls = clean(r.cls, 30);
-    if (!name) throw new Error('Type your name.');
-    const key = code + '|' + norm(name);
     const m = meta(code);
+    let name, cls, key;
+    if (m.access === 'roster') {
+      const st = rosterRows().filter(x => x.id === String(r.sid || ''))[0];
+      if (!st || m.classes.indexOf(st.cls) < 0) throw new Error('Choose your class and your name from the list.');
+      const cache = CacheService.getScriptCache(), ck = 'pinfail:' + st.id, fails = +(cache.get(ck) || 0);
+      if (fails >= 5) throw new Error('Too many wrong PINs. Wait 5 minutes or ask your teacher.');
+      if (String(r.pin || '').replace(/\D/g, '') !== st.pin) { cache.put(ck, String(fails + 1), 300); throw new Error('Wrong PIN. Check your PIN card and try again.'); }
+      name = st.name; cls = st.cls; key = code + '|sid:' + st.id;
+    } else {
+      name = clean(r.name, 60); cls = clean(r.cls, 30);
+      if (!name) throw new Error('Type your name.');
+      key = code + '|' + norm(name);
+    }
     const rs = tab(TAB.RESULTS, RES_COLS);
     const existingRow = findRow(rs, R.key, key);
     if (existingRow) {
@@ -273,6 +306,20 @@ function rejoinGate(a, m, r) {
     throw new Error('WRONG_CODE: That code is not right. Ask your teacher again.');
   }
   o.rejoin = '';
+}
+function rosterRows() {
+  return rows(TAB.ROSTER, ROSTER_COLS).filter(v => v[0]).map(v => ({ id: String(v[0]), cls: uncell(v[1]), name: uncell(v[2]), pin: String(v[3]) }));
+}
+function writeRoster(list) {
+  const sh = tab(TAB.ROSTER, ROSTER_COLS), n = sh.getLastRow();
+  if (n > 1) sh.getRange(2, 1, n - 1, ROSTER_COLS.length).clearContent();
+  list.sort((a, b) => a.cls === b.cls ? a.name.localeCompare(b.name) : a.cls.localeCompare(b.cls));
+  if (list.length) sh.getRange(2, 1, list.length, ROSTER_COLS.length).setValues(list.map(x => [x.id, cell(x.cls), cell(x.name), x.pin]));
+}
+/* what students see: names only (never the PINs) */
+function rosterFor(classes) {
+  const all = rosterRows();
+  return classes.map(c => ({ name: c, students: all.filter(x => x.cls === c).map(x => ({ id: x.id, name: x.name })) }));
 }
 function pin4() { return String(1000 + Math.floor(Math.random() * 9000)); }
 
@@ -397,10 +444,11 @@ function rescoreExam(code) {
 /* ------------------------------------------------------------------ exams */
 function loadExam(code) { const s = getBlob('exam:' + String(code).toUpperCase()); return s ? JSON.parse(s) : null; }
 function meta(code) {
-  const c = CacheService.getScriptCache(), k = 'meta2:' + code, s = c.get(k);
+  const c = CacheService.getScriptCache(), k = 'meta3:' + code, s = c.get(k);
   if (s) return JSON.parse(s);
   const ex = loadExam(code); if (!ex) throw new Error('Exam not found');
   const m = { code: code, minutes: +ex.minutes || 60, warnings: +ex.warnings || 0,
+    access: ex.access === 'roster' ? 'roster' : 'open', classes: (ex.classes || []).slice(),
     questions: ex.questions.map(q => ({ id: q.id, type: q.type, points: +q.points || 0, correct: q.correct, n: (q.options || []).length,
       parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0 })) : undefined })) };
   try { c.put(k, JSON.stringify(m), 21600); } catch (x) {}
