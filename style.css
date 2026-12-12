@@ -201,3 +201,8 @@ body.sheet-docked .fsheet{top:64px;bottom:14px;right:14px;left:auto!important;wi
 .picgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:10px 0}
 .picgrid .choice{margin:0;height:100%}
 @media(max-width:760px){.picgrid{grid-template-columns:minmax(0,1fr)}}
+/* FRQ grading */
+.rubric{margin-top:8px}.rubric summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--acc)}
+.aisugg{background:#eef4ff;border:1px solid #c9dbff;border-radius:8px;padding:8px 10px;margin:6px 0;font-size:14px}
+.aisugg.flag{background:var(--warn2);border-color:#f0d29a}
+tr.flagrow{background:var(--warn2)}

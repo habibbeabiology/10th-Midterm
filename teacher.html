@@ -199,7 +199,8 @@ function qCard(q,i){
           h('button',{class:'icon-btn',title:'Move up',disabled:j===0,onclick:function(){q.parts.splice(j-1,0,q.parts.splice(j,1)[0]);relabel(q);ch();redraw();}},'↑'),
           h('button',{class:'icon-btn',title:'Move down',disabled:j===q.parts.length-1,onclick:function(){q.parts.splice(j+1,0,q.parts.splice(j,1)[0]);relabel(q);ch();redraw();}},'↓'),
           q.parts.length>1?h('button',{class:'icon-btn del',title:'Delete part',onclick:function(){q.parts.splice(j,1);relabel(q);ch();redraw();}},'✕'):null),
-        h('textarea',{dir:'auto',style:'min-height:56px',value:p.text,placeholder:'e.g. Construct an appropriate graph of the data in Table 1.',oninput:function(e){p.text=e.target.value;ch();}}));
+        h('textarea',{dir:'auto',style:'min-height:56px',value:p.text,placeholder:'e.g. Construct an appropriate graph of the data in Table 1.',oninput:function(e){p.text=e.target.value;ch();}}),
+        rubricBox(p));
       if(isClado(p)){
         card.appendChild(U.field('Organisms (taxa) for the cladogram — one per line or separated by commas',h('textarea',{dir:'auto',style:'min-height:56px;margin-top:4px',value:(p.taxa||[]).join('\n'),placeholder:'e.g.\nLamprey\nShark\nFrog\nLizard\nHuman',
           oninput:function(e){p.taxa=e.target.value.split(/[\n,]+/).map(function(x){return x.trim();}).filter(Boolean).slice(0,30);ch();}}),'Leave empty if students must write the organisms themselves.'));
@@ -229,9 +230,12 @@ function qCard(q,i){
       (q.type==='mc'&&q.options.length>2)?h('button',{class:'icon-btn del',title:'Remove choice',onclick:function(){q.options.splice(j,1);if(q.optImages)q.optImages.splice(j,1);if(q.correct===j)q.correct=null;else if(q.correct>j)q.correct--;ch();redraw();}},'✕'):null));});
     if(q.type==='mc'&&q.options.length<8)opts.appendChild(h('button',{class:'btn small',onclick:function(){q.options.push('');ch();redraw();}},'+ Add choice'));
     body.push(opts);
-  }else body.push(h('p',{class:'muted small',style:'margin:10px 0 0'},'Students type their answer. You give the points yourself in Results.'));
+  }else{body.push(h('p',{class:'muted small',style:'margin:10px 0 0'},'Students type their answer. You give the points yourself in Results.'));body.push(rubricBox(q));}
   card=h('section',{class:'card qcard'},head,body);return card;
 }
+function rubricBox(o){return h('details',{class:'rubric',open:!!o.rubric||null},h('summary',null,'Rubric / scoring guide'+(o.rubric?' ✓':' (optional)')),
+  h('textarea',{dir:'auto',style:'min-height:70px;margin-top:6px',value:o.rubric||'',placeholder:'e.g.\n1 point: identifies temperature as the independent variable.\nAccept: "the temperature", "°C".',oninput:function(e){o.rubric=e.target.value;ch();}}),
+  h('div',{class:'small muted'},'Students never see this. It is used for grading (also by Claude). Write what earns each point and what answers to accept.'));}
 function move(i,d){var q=exam.questions.splice(i,1)[0];exam.questions.splice(i+d,0,q);ch();render();}
 function pasteModal(){U.openModal(function(box,close){
   var ta=h('textarea',{dir:'auto',style:'min-height:240px;font-family:ui-monospace,Consolas,monospace;font-size:14px',placeholder:'Paste your questions here…'});
@@ -399,7 +403,10 @@ function resultsView(){
     h('div',{class:'stats'},h('div',{class:'stat'},h('b',null,list.length),'students'),h('div',{class:'stat'},h('b',null,c.taking),'taking now'),h('div',{class:'stat'},h('b',null,c.done),'finished'),h('div',{class:'stat',style:c.kicked?'background:var(--bad2);color:var(--bad)':''},h('b',null,c.kicked),'kicked out')),
     h('div',{class:'row'},h('span',{class:'small muted'},'Updates by itself every few seconds.'),h('span',{id:'savingbadge',class:'netbadge'},savingN?'Saving…':'All changes saved ✓'),h('span',{class:'spacer'}),
       h('button',{class:'btn',onclick:function(e){var d=busy(e.target,'Refreshing…');var p=refresh(true);if(p)p.then(d,d);else d();}},'Refresh now'),
-      h('button',{class:'btn',disabled:!list.length,onclick:exportCSV},'Download grades (CSV)'))));
+      h('button',{class:'btn',disabled:!list.length,onclick:exportCSV},'Download grades (CSV)')),
+    hasWritten(ex)?h('div',{class:'row',style:'margin-top:10px;padding-top:10px;border-top:1px solid var(--line)'},h('b',{class:'small'},'Grade written answers with Claude:'),
+      h('button',{class:'btn',disabled:!list.length,onclick:exportFRQ},'1 · Download FRQ answers'),h('span',{class:'small muted'},'→ upload the file to Claude →'),
+      h('button',{class:'btn',onclick:importFRQ},'2 · Import FRQ points')):null));
   if(ex.access==='roster'){var started={};list.forEach(function(a){var m=/\|sid:(.+)$/.exec(a.key||'');if(m)started[m[1]]=1;});
     var missing=roster.filter(function(st){return (ex.classes||[]).indexOf(st.cls)>=0&&!started[st.id];});
     if(missing.length)w.appendChild(h('section',{class:'card'},h('h2',{style:'font-size:17px'},'Not started yet ('+missing.length+')'),
@@ -463,15 +470,101 @@ function detail(a){
         if(isText(pt))pr.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},r.t&&String(r.t).trim()?r.t:'— no written answer —'));
         if(isClado(pt))pr.appendChild(r.c&&r.c.top&&r.c.top.length?U.cladoView(r.c):h('div',{class:'muted small'},'— no cladogram —'));
         if(isGraph(pt))pr.appendChild(r.g&&r.g.items&&r.g.items.length?U.graphView(r.g,{axes:pt.axes!==false,xLabel:pt.xLabel,yLabel:pt.yLabel}):h('div',{class:'muted small'},'— no graph —'));
+        pr.appendChild(noteBox(a,key,pt.points));
         pr.appendChild(h('label',{class:'row small',style:'gap:6px'},'Points:',h('input',{type:'number',min:'0',max:String(pt.points),step:'0.5',style:'width:90px',value:a.sa[key]!=null?a.sa[key]:'',
           onchange:function(e){var o={};o[key]=e.target.value===''?null:e.target.value;update(a,{sa:o});}}),' / '+pt.points));
         row.appendChild(pr);});}
-    else if(q.type==='sa'){row.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},U.answerText(q,ans)));
+    else if(q.type==='sa'){row.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},U.answerText(q,ans)));row.appendChild(noteBox(a,q.id,q.points));
       row.appendChild(h('label',{class:'row small',style:'gap:6px'},'Points:',h('input',{type:'number',min:'0',max:String(q.points),step:'0.5',style:'width:90px',value:a.sa[q.id]!=null?a.sa[q.id]:'',
         onchange:function(e){var o={};o[q.id]=e.target.value===''?null:e.target.value;update(a,{sa:o});}}),' / '+q.points));}
     else{var ok=ans!=null&&ans===keyOf(q);row.appendChild(h('div',null,'Answer: ',h('span',{dir:'auto',class:ok?'right':'wrong'},U.answerText(q,ans)),ok?'  ✓':'  ✗  (correct: '+U.answerText(q,keyOf(q))+')'));}
     d.appendChild(row);});
   return d;
+}
+/* ================= FRQ grading with Claude ================= */
+function hasWritten(ex){return ex.questions.some(function(q){return q.type==='sa'||q.type==='frq';});}
+function noteBox(a,key,max){var n=a.notes&&a.notes[key];if(!n)return null;
+  return h('div',{class:'aisugg'+(n.flag?' flag':'')},h('b',null,(n.flag?'⚠ Check this · ':'')+'Suggested by '+(n.by||'Claude')+': '+(n.p==null?'—':n.p)+' / '+max),n.why?h('div',{dir:'auto'},n.why):null);}
+function partsOf(ex){var out=[];ex.questions.forEach(function(q,i){
+  if(q.type==='sa')out.push({key:q.id,q:q,qn:i+1,label:'Q'+(i+1),text:q.text,points:+q.points||0,rubric:q.rubric||'',mode:'text'});
+  if(q.type==='frq')(q.parts||[]).forEach(function(p){out.push({key:q.id+'.'+p.id,q:q,p:p,qn:i+1,label:'Q'+(i+1)+'('+p.label+')',text:p.text,points:+p.points||0,rubric:p.rubric||'',mode:p.mode||'text'});});});return out;}
+function cladoText(c){if(!c||!c.top||!c.top.length)return '';function f(id){var t=(c.traits&&c.traits[id]||[]);var s=c.kids&&c.kids[id]?'('+c.kids[id].map(f).join(', ')+')':(c.names&&c.names[id]||'?');return s+(t.length?' [trait on this branch: '+t.join('; ')+']':'');}
+  return c.top.length===1?f(c.top[0]):'NOT FULLY JOINED: '+c.top.map(f).join(' | ');}
+function graphText(g,pt){if(!g||!g.items||!g.items.length)return '';var C=['black','blue','red','green'];
+  function X(x){return Math.round(x);}
+  return (pt&&pt.axes!==false?'Axes drawn for the student (origin at x=100,y=620 on a 1000×700 grid; y grows downward). ':'Blank grid paper (1000×700, y grows downward). ')+
+    g.items.map(function(it){var c=C[it.c|0]||'black';
+      if(it.t==='pt')return c+' point at ('+X(it.x)+','+X(it.y)+')';if(it.t==='line')return c+' line ('+X(it.a[0])+','+X(it.a[1])+')→('+X(it.a[2])+','+X(it.a[3])+')';
+      if(it.t==='bar')return c+' bar x '+X(Math.min(it.x1,it.x2))+'–'+X(Math.max(it.x1,it.x2))+', top y '+X(Math.min(it.y1,it.y2))+', bottom y '+X(Math.max(it.y1,it.y2));
+      if(it.t==='txt')return c+' label "'+it.s+'" at ('+X(it.x)+','+X(it.y)+')';if(it.t==='pen')return c+' freehand stroke ('+Math.round(it.p.length/2)+' points)';return '';}).join('; ');}
+function exportFRQ(e){
+  U.openModal(function(box,close){
+    var names=h('input',{type:'checkbox'});
+    box.appendChild(h('h2',null,'Download FRQ answers'));
+    box.appendChild(h('p',null,'This saves one file with every student’s written answers, graphs and cladograms, the questions and your rubrics. Upload it to Claude in your chat and ask it to grade the FRQs. Claude sends back a points file for step 2.'));
+    var parts=partsOf(res.exam),noRub=parts.filter(function(x){return!x.rubric.trim();}).length;
+    if(noRub)box.appendChild(h('p',{class:'small',style:'color:var(--warn)'},noRub+' of '+parts.length+' parts have no rubric. Claude can still grade them from the question, but adding the scoring guide in the exam editor gives more reliable points.'));
+    box.appendChild(h('label',{class:'check'},names,'Include student names (otherwise students are only numbered)'));
+    var go=h('button',{class:'btn primary'},'Download');
+    box.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:close},'Cancel'),go));
+    go.onclick=function(){var d=busy(go,'Preparing…');
+      api('results',{code:res.exam.code}).then(function(j){d();
+        var ex=j.exam,ps=partsOf(ex),list=j.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);});
+        var qs=ex.questions.filter(function(q){return q.type==='sa'||q.type==='frq';}).map(function(q){var i=ex.questions.indexOf(q);
+          return{question:'Q'+(i+1),type:q.type==='frq'?'FRQ':'short answer',stem:q.text,stem_picture:q.image||undefined,
+            parts:q.type==='frq'?(q.parts||[]).map(function(p){return{key:q.id+'.'+p.id,label:'('+p.label+')',prompt:p.text,points:+p.points||0,answer_type:p.mode,rubric:p.rubric||'',
+              organisms:(p.taxa&&p.taxa.length)?p.taxa:undefined,axis_labels_given:(p.mode==='graph'||p.mode==='both')&&p.axes!==false?[p.xLabel||'',p.yLabel||'']:undefined};})
+              :[{key:q.id,label:'',prompt:'',points:+q.points||0,answer_type:'text',rubric:q.rubric||''}]};});
+        var students=list.map(function(a,n){var r={id:a.id,student:names.checked?a.name+(a.cls?' ('+a.cls+')':''):'Student '+(n+1),status:a.status,answers:{}};
+          ps.forEach(function(x){var ans=a.answers[x.q.id],o={};
+            if(x.q.type==='sa'){o.written=ans&&String(ans).trim()?String(ans):'';}
+            else{var A=ans&&typeof ans==='object'?ans[x.p.id]||{}:{};
+              if(A.t&&String(A.t).trim())o.written=String(A.t);
+              if(A.g&&A.g.items&&A.g.items.length){o.graph_description=graphText(A.g,x.p);o.graph_svg=U.graphView(A.g,{axes:x.p.axes!==false,xLabel:x.p.xLabel,yLabel:x.p.yLabel}).querySelector('svg').outerHTML;}
+              if(A.c&&A.c.top&&A.c.top.length){o.cladogram_text=cladoText(A.c);o.cladogram_svg=U.cladoView(A.c).querySelector('svg').outerHTML;}}
+            if(!o.written&&!o.graph_description&&!o.cladogram_text)o.blank=true;
+            r.answers[x.key]=o;});return r;});
+        var out={format:'frq-answers-v1',exam_code:ex.code,exam_title:ex.title,created:new Date().toISOString(),
+          instructions_for_grader:'Grade every part of every student against its rubric (or, if the rubric is empty, against the prompt using AP Biology scoring standards). Students write in English as a second language: grade the biology, not grammar or spelling. Give whole or half points from 0 to the part maximum. Return a JSON file: {"format":"frq-grades-v1","exam_code":"<same code>","grades":[{"id":"<student id>","key":"<part key>","points":<number>,"why":"<one or two short sentences quoting the student>","flag":<true if unsure or the answer needs the teacher>}]}. Blank answers get 0 points.',
+          questions:qs,students:students};
+        U.download(U.safeName(ex.title)+' - FRQ answers for grading.json',JSON.stringify(out,null,1),'application/json');
+        close();U.alertBox('File downloaded','Upload “'+U.safeName(ex.title)+' - FRQ answers for grading.json” to Claude and ask it to grade the FRQs. Then use “2 · Import FRQ points” with the file Claude gives you.');
+      },function(er){d();fail(er);});};
+  });}
+function importFRQ(){U.pickFile('.json,application/json',false,function(f){if(!f[0])return;var rd=new FileReader();rd.onload=function(){
+  var d;try{d=JSON.parse(rd.result);}catch(e){d=null;}
+  if(!d||d.format!=='frq-grades-v1'||!Array.isArray(d.grades)){U.alertBox('Not a points file','Choose the points file Claude made for you (it ends in “.json”).');return;}
+  api('results',{code:res.exam.code}).then(function(j){reviewGrades(d,j);},fail);};rd.readAsText(f[0]);});}
+function reviewGrades(d,j){
+  var ps={},byId={};partsOf(j.exam).forEach(function(x){ps[x.key]=x;});j.attempts.forEach(function(a){byId[a.id]=a;});
+  var rows=d.grades.filter(function(g){return byId[g.id]&&ps[g.key];}).map(function(g){var a=byId[g.id],x=ps[g.key],had=a.sa[g.key]!=null;
+    return{g:g,a:a,x:x,had:had,pts:Math.max(0,Math.min(x.points,+g.points||0)),on:true};});
+  var skipped=d.grades.length-rows.length;
+  U.openModal(function(box,close){
+    var keep=h('input',{type:'checkbox',checked:true});
+    box.appendChild(h('h2',null,'Review suggested FRQ points'));
+    if(d.exam_code&&d.exam_code!==res.exam.code)box.appendChild(h('p',{class:'wrong'},'This file was made for exam '+d.exam_code+', not '+res.exam.code+'. Check that you chose the right file.'));
+    box.appendChild(h('p',{class:'small muted',style:'margin-top:0'},'Untick any suggestion you disagree with, or change its points. Nothing changes until you press Apply. Rows marked ⚠ are answers Claude was unsure about.'+(skipped?' '+skipped+' line(s) in the file did not match a student or part and were ignored.':'')));
+    box.appendChild(h('label',{class:'check',style:'margin-bottom:8px'},keep,'Don’t change parts I already graded myself'));
+    var tb=h('tbody');
+    rows.sort(function(r1,r2){return r1.a.name.localeCompare(r2.a.name)||r1.x.label.localeCompare(r2.x.label);}).forEach(function(r){
+      tb.appendChild(h('tr',{class:r.g.flag?'flagrow':''},h('td',null,h('input',{type:'checkbox',checked:true,onchange:function(e){r.on=e.target.checked;}})),
+        h('td',{dir:'auto'},h('b',null,r.a.name),r.had?h('div',{class:'small muted'},'you gave '+r.a.sa[r.g.key]):null),h('td',null,r.x.label),
+        h('td',null,h('input',{type:'number',min:'0',max:String(r.x.points),step:'0.5',value:String(r.pts),style:'width:70px',onchange:function(e){r.pts=Math.max(0,Math.min(r.x.points,+e.target.value||0));}}),' / '+r.x.points),
+        h('td',{class:'small',dir:'auto'},(r.g.flag?'⚠ ':'')+(r.g.why||''))));});
+    box.appendChild(h('div',{style:'max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:8px'},h('table',null,h('thead',null,h('tr',null,['','Student','Part','Points','Reason'].map(function(x){return h('th',null,x);}))),tb)));
+    var msg=h('p',{class:'small',style:'min-height:1em'}),go=h('button',{class:'btn primary'},'Apply '+rows.length+' suggestions');
+    box.appendChild(msg);box.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:close},'Cancel'),go));
+    go.onclick=function(){
+      var per={};rows.forEach(function(r){var u=per[r.a.id]=per[r.a.id]||{id:r.a.id,sa:{},notes:{}};
+        u.notes[r.g.key]={p:r.pts,why:r.g.why||'',flag:!!r.g.flag,by:'Claude'};
+        if(r.on&&!(keep.checked&&r.had))u.sa[r.g.key]=r.pts;});
+      var ups=Object.keys(per).map(function(k){return per[k];}),i=0,done=0;go.disabled=true;
+      (function next(){if(i>=ups.length){close();res.full={};lastSig='';refresh(true);U.alertBox('Points applied','Suggested points were added for '+done+' students. Open a student to see Claude’s reason under each answer; you can still change any score.');return;}
+        var chunk=ups.slice(i,i+15);i+=15;msg.textContent='Saving… '+Math.min(i,ups.length)+' / '+ups.length+' students';
+        api('teacherBulk',{updates:chunk}).then(function(r){done+=r.done;next();},function(e){go.disabled=false;msg.textContent='';fail(e);});})();
+    };
+  },{wide:true});
 }
 function exportCSV(){var rows=[['Name','Class','Status','Score','Max','Percent','Short answers not graded','Times left window','Came back after cut','Started','Ended']];
   res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(a){var s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven;

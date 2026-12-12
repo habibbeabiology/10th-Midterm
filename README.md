@@ -70,6 +70,13 @@ Google lets your exam server run 30 requests at the same moment. Students only t
 
 On exam day, if possible, let the two classes press **Start** a minute or two apart.
 
+## Grading FRQs with Claude
+
+1. In the exam editor, open **Rubric / scoring guide** under each FRQ part (and short-answer question) and write what earns each point. Students never see it.
+2. After the exam, in **Results**, click **1 · Download FRQ answers**. You get one file with every student's written answers, graphs and cladograms, the questions and your rubrics (names are optional).
+3. Upload that file to Claude and ask it to grade the FRQs. Claude sends back a points file.
+4. Click **2 · Import FRQ points**. Review the suggestions (⚠ = Claude was unsure), untick or change any, and press **Apply**. By default, parts you already graded yourself are not changed. Claude's reason appears under each answer, and you can still change any score.
+
 ## On exam day
 
 1. On each lab computer, open the **student link** in **Chrome or Edge**.

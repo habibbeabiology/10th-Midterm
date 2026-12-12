@@ -12,10 +12,10 @@ const ROSTER_COLS = ['Student ID', 'Class', 'Name', 'PIN'];
 const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated'];
 const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Score', 'Max', 'Result', 'Times left window',
   'Started', 'Ended', 'Deadline ms', 'Updated ms', 'Answers', 'Violations', 'Short answer points', 'Forgiven',
-  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number', 'Rejoin code'];
+  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number', 'Rejoin code', 'Grading notes'];
 const R = { id: 0, exam: 1, name: 2, cls: 3, status: 4, score: 5, max: 6, result: 7, left: 8, started: 9, ended: 10,
   deadline: 11, updated: 12, answers: 13, viol: 14, sa: 15, forgiven: 16, warn: 17, key: 18, startMs: 19, endMs: 20,
-  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25, rejoin: 26 };
+  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25, rejoin: 26, notes: 27 };
 const AWAY_MS = 60000;   // a silence longer than this counts as a power/internet cut (the timer is paused for it)
 const ONLINE_MS = 90000; // an attempt heard from within this time is still open on its computer
 const GRACE_MS = 120000; // answers are still accepted 2 minutes after the deadline (slow networks)
@@ -56,7 +56,7 @@ function withLock(fn) {
 
 /* Only these take the shared lock. A student's saves write only that student's own row, and rows are never
    moved or deleted while exams run, so 70 students can save at the same time without waiting for each other. */
-const WRITES = ['rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
+const WRITES = ['teacherBulk', 'rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
   'start'];
 
 /* ------------------------------------------------------------------ API */
@@ -156,14 +156,10 @@ const API = {
     if (c.remove) { if (a.o.bigAnswers) deleteBlob('ans:' + a.o.id); a.sh.getRange(a.row, 1, 1, RES_COLS.length).clearContent(); return { removed: true }; }
     const o = a.o, m = meta(o.exam);
     if (c.sa) {
-      const setPts = (k, max) => { if (!(k in c.sa)) return; const v = c.sa[k];
-        if (v === null || v === '') delete o.sa[k]; else o.sa[k] = Math.min(max, Math.max(0, +v || 0)); };
-      m.questions.forEach(q => {
-        if (q.type === 'sa') setPts(q.id, q.points);
-        if (q.type === 'frq') (q.parts || []).forEach(p => setPts(q.id + '.' + p.id, p.points));
-      });
+      setPoints(o, m, c.sa);
     }
     if ('forgiven' in c) o.forgiven = !!c.forgiven;
+    if (c.notes) setNotes(o, m, c.notes);
     if (c.unlock) {
       if (['kicked', 'timeup', 'submitted'].indexOf(o.status) < 0 && o.status !== 'unlocked') throw new Error('This student is still taking the exam.');
       const extra = Math.max(0, +c.extraMinutes || 0) * 60000;
@@ -174,6 +170,20 @@ const API = {
     }
     putAttempt(a, m);
     return { attempt: o };
+  },
+
+    /* Apply many students' FRQ points and grading notes at once (from an imported points file). */
+  teacherBulk(r) {
+    auth(r);
+    let done = 0; const missing = [];
+    (r.updates || []).slice(0, 40).forEach(u => {
+      const a = getAttempt(u.id); if (!a) { missing.push(u.id); return; }
+      const m = meta(a.o.exam);
+      if (u.sa) setPoints(a.o, m, u.sa);
+      if (u.notes) setNotes(a.o, m, u.notes);
+      putAttempt(a, m); done++;
+    });
+    return { done: done, missing: missing };
   },
 
   /* ---------- classes (roster) ---------- */
@@ -328,6 +338,26 @@ function rejoinGate(a, m, r) {
   }
   o.rejoin = '';
 }
+/* Points the teacher gives for short answers and FRQ parts (keys: question id, or question id + '.' + part id). */
+function setPoints(o, m, sa) {
+  const one = (k, max) => { if (!(k in sa)) return; const v = sa[k];
+    if (v === null || v === '') delete o.sa[k]; else o.sa[k] = Math.min(max, Math.max(0, +v || 0)); };
+  m.questions.forEach(q => {
+    if (q.type === 'sa') one(q.id, q.points);
+    if (q.type === 'frq') (q.parts || []).forEach(p => one(q.id + '.' + p.id, p.points));
+  });
+}
+/* Grading notes: the suggested points and the reason, shown to the teacher under each answer. */
+function setNotes(o, m, notes) {
+  const ok = {}; m.questions.forEach(q => { if (q.type === 'sa') ok[q.id] = 1; if (q.type === 'frq') (q.parts || []).forEach(p => { ok[q.id + '.' + p.id] = 1; }); });
+  o.notes = o.notes || {};
+  Object.keys(notes).forEach(k => {
+    if (!ok[k]) return;
+    const n = notes[k];
+    if (n === null) { delete o.notes[k]; return; }
+    o.notes[k] = { p: n.p == null ? null : +n.p, why: String(n.why || '').slice(0, 600), flag: !!n.flag, by: String(n.by || '').slice(0, 30) };
+  });
+}
 function rosterRows() {
   return rows(TAB.ROSTER, ROSTER_COLS).filter(v => v[0]).map(v => ({ id: String(v[0]), cls: uncell(v[1]), name: uncell(v[2]), pin: String(v[3]) }));
 }
@@ -412,7 +442,7 @@ function fromRow(v) {
     bigAnswers: v[R.answers] === '#blob', violations: parse(v[R.viol], []), sa: parse(v[R.sa], {}), forgiven: v[R.forgiven] === 'yes',
     warn: +v[R.warn] || 0, deadline: +v[R.deadline] || 0, updated: +v[R.updated] || 0, key: String(v[R.key]),
     startMs: +v[R.startMs] || 0, endMs: v[R.endMs] === '' ? '' : (+v[R.endMs] || ''),
-    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0, rejoin: String(v[R.rejoin] || '') };
+    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0, rejoin: String(v[R.rejoin] || ''), notes: parse(v[R.notes], {}) };
 }
 function toRow(o, m) {
   const s = score(o, m);
@@ -426,7 +456,7 @@ function toRow(o, m) {
   row[R.sa] = JSON.stringify(o.sa); row[R.forgiven] = o.forgiven ? 'yes' : 'no'; row[R.warn] = o.warn; row[R.key] = cell(o.key);
   row[R.startMs] = String(o.startMs); row[R.endMs] = o.endMs ? String(o.endMs) : '';
   row[R.cur] = String(o.cur || 0); row[R.lastSeen] = String(o.lastSeen || ''); row[R.reconn] = String(o.reconn != null ? o.reconn : (o.reconnects || 0));
-  row[R.layout] = o.layout ? JSON.stringify(o.layout) : ''; row[R.ver] = String(o.ver || 0); row[R.rejoin] = o.rejoin || '';
+  row[R.layout] = o.layout ? JSON.stringify(o.layout) : ''; row[R.ver] = String(o.ver || 0); row[R.rejoin] = o.rejoin || ''; row[R.notes] = o.notes && Object.keys(o.notes).length ? JSON.stringify(o.notes) : '';
   return row;
 }
 /* A Sheets cell holds 50,000 characters; answers with several graphs can be bigger, so those go to the Data tab. */
