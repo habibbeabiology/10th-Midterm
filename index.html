@@ -17,7 +17,9 @@ var h=U.h, LK='onlineExamAttempt_v1';
 /* Local copy, saved on this computer after every change:
    {id, code, exam, order, optOrder, answers, cur, deadline, lastTick, offset, warningsUsed, phase, name, cls, kickReason, status} */
 var L=U.fetchStore(LK);
-var E=L&&L.exam||null;    // the exam (no answer key; that stays on the server)
+var EK=LK+'_exam';        // the exam itself (pictures included) is stored once under its own key
+var E=L?(L.exam||U.fetchStore(EK)||null):null;    // the exam (no answer key; that stays on the server); only reused mid-exam
+if(L&&L.exam){delete L.exam;}
 var lastV=0, expectingExit=false, warnOpen=false, timerId=null, pollId=null;
 var dirty=false, saving=false, again=false, retryT=null, typeT=null, lastSave=0, net='ok';
 if(L&&L.offset)U.offset=L.offset;
@@ -25,10 +27,12 @@ if(L&&L.offset)U.offset=L.offset;
 /* Two copies on this computer: localStorage (fast) and IndexedDB (written to disk at once, so it survives a power cut). */
 var IDB=null;
 function idb(){if(!IDB)IDB=new Promise(function(res){try{var r=indexedDB.open('onlineExam',1);r.onupgradeneeded=function(){r.result.createObjectStore('kv');};r.onsuccess=function(){res(r.result);};r.onerror=function(){res(null);};}catch(e){res(null);}});return IDB;}
-function idbPut(v){idb().then(function(db){if(!db)return;try{var tx=db.transaction('kv','readwrite',{durability:'strict'});tx.objectStore('kv').put(v,LK);}catch(e){try{db.transaction('kv','readwrite').objectStore('kv').put(v,LK);}catch(e2){}}});}
-function idbGet(){return idb().then(function(db){if(!db)return null;return new Promise(function(res){try{var g=db.transaction('kv').objectStore('kv').get(LK);g.onsuccess=function(){res(g.result||null);};g.onerror=function(){res(null);};}catch(e){res(null);}});});}
-function save(){if(!L)return;L.offset=U.offset;L.savedAt=Date.now();if(!U.store(LK,L)){var c=Object.assign({},L);delete c.exam;U.store(LK,c);}idbPut(JSON.parse(JSON.stringify(L)));}
-function clearLocal(){U.store(LK,null);idbPut(null);L=null;E=null;}
+function idbPut(v){if(v)v=JSON.parse(JSON.stringify(v));idb().then(function(db){if(!db)return;try{var tx=db.transaction('kv','readwrite',{durability:'strict'});tx.objectStore('kv').put(v,LK);}catch(e){try{db.transaction('kv','readwrite').objectStore('kv').put(v,LK);}catch(e2){}}});}
+function idbGet(key){return idb().then(function(db){if(!db)return null;return new Promise(function(res){try{var g=db.transaction('kv').objectStore('kv').get(key||LK);g.onsuccess=function(){res(g.result||null);};g.onerror=function(){res(null);};}catch(e){res(null);}});});}
+/* Each click saves only the student's own record (a few KB). The exam is saved once by keepExam(). */
+function save(){if(!L)return;L.offset=U.offset;L.savedAt=Date.now();var c=Object.assign({},L);delete c.exam;U.store(LK,c);idbPut(c);}
+function keepExam(){if(!E)return;U.store(EK,E);idb().then(function(db){if(!db)return;try{db.transaction('kv','readwrite').objectStore('kv').put(E,EK);}catch(e){}});}
+function clearLocal(){U.store(LK,null);U.store(EK,null);idbPut(null);idb().then(function(db){if(db)try{db.transaction('kv','readwrite').objectStore('kv').delete(EK);}catch(e){}});L=null;E=null;}
 function isFS(){return !!(document.fullscreenElement||document.webkitFullscreenElement);}
 function enterFS(){var el=document.documentElement,p;
   if(el.requestFullscreen)p=el.requestFullscreen({navigationUI:'hide'});else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen();p=Promise.resolve();}else p=Promise.reject(new Error('no fullscreen'));
@@ -200,7 +204,8 @@ function startScreen(){
     enterFS().then(function(){return patient('start',{code:E.code,name:name.value.trim(),cls:cls.value.trim(),sid:roster?nameSel.value:undefined,pin:roster?pin.value.trim():undefined,layout:{order:order,optOrder:optOrder,tok:tok},rejoinCode:rcode.value.replace(/\D/g,'')},function(){msg.textContent='The server is busy. Trying again… (do not close this page)';});}).then(function(j){
       var a=j.attempt,lay=a.layout;
       if(lay&&lay.order&&lay.order.length===E.questions.length){order=lay.order;optOrder=Object.assign(optOrder,lay.optOrder||{});}
-      L={id:a.id,code:E.code,exam:E,order:order,optOrder:optOrder,answers:a.answers||{},cur:Math.min(a.cur||0,order.length-1),ver:a.ver||0,deadline:a.deadline,lastTick:U.now(),warningsUsed:a.warningsUsed||0,phase:'exam',name:a.name,cls:a.cls};
+      keepExam();
+      L={id:a.id,code:E.code,order:order,optOrder:optOrder,answers:a.answers||{},cur:Math.min(a.cur||0,order.length-1),ver:a.ver||0,deadline:a.deadline,lastTick:U.now(),warningsUsed:a.warningsUsed||0,phase:'exam',name:a.name,cls:a.cls};
       lastV=Date.now()-1200;lastSave=Date.now();save();render();startTimer();
       if(a.status==='timeup'){L.phase='done';L.status='timeup';save();exitFS();render();return;}
       if(j.resumed)U.alertBox('Welcome back, '+a.name,'Your saved answers were loaded. You continue from question '+(L.cur+1)+'. The time you were away was not counted.');
@@ -232,6 +237,10 @@ function setPart(q,p,key,v){var all=L.answers[q.id]&&typeof L.answers[q.id]==='o
   L.ver=(L.ver||0)+1;dirty=true;save();setNet('saving');scheduleSave(2500);
   var c=document.getElementById('anscount');if(c)c.textContent='Answered '+answered()+' / '+L.order.length;}
 function setAnswer(q,v,typing){if(v===''||v==null)delete L.answers[q.id];else L.answers[q.id]=v;L.ver=(L.ver||0)+1;dirty=true;save();setNet('saving');scheduleSave(typing?2500:2000);}
+function markChoice(btn,orig){
+  [].slice.call(document.querySelectorAll('.choice')).forEach(function(b){b.classList.toggle('sel',+b.getAttribute('data-o')===orig);});
+  var d=document.querySelector('.dot.cur');if(d)d.classList.add('done');
+  var c=document.getElementById('anscount');if(c)c.textContent='Answered '+answered()+' / '+L.order.length;}
 function examScreen(){
   var n=L.order.length;if(L.cur>=n)L.cur=n-1;var q=qById(L.order[L.cur]);
   var wrap=h('div');
@@ -254,7 +263,7 @@ function examScreen(){
   else if(q.type==='sa'){var ta=h('textarea',{class:'sa',dir:'auto',maxlength:'2000',placeholder:'Type your answer here…',value:L.answers[q.id]||'',oninput:function(e){setAnswer(q,e.target.value,true);}});m.appendChild(ta);setTimeout(function(){ta.focus();},30);}
   else{var ord=q.type==='mc'?(L.optOrder[q.id]||q.options.map(function(_,i){return i;})):[0,1];
     var allPics=q.type==='mc'&&q.options.every(function(o,i){return !String(o).trim()&&q.optImages&&q.optImages[i];}),cw=allPics?h('div',{class:'picgrid'}):m;if(allPics)m.appendChild(cw);
-    ord.forEach(function(orig,d){var im=q.optImages&&q.optImages[orig];cw.appendChild(h('button',{class:'choice'+(L.answers[q.id]===orig?' sel':''),onclick:function(){setAnswer(q,orig);render();}},h('span',{class:'L'},U.letter(d)),
+    ord.forEach(function(orig,d){var im=q.optImages&&q.optImages[orig];cw.appendChild(h('button',{class:'choice'+(L.answers[q.id]===orig?' sel':''),'data-o':orig,onclick:function(e){setAnswer(q,orig);markChoice(e.currentTarget,orig);}},h('span',{class:'L'},U.letter(d)),
       h('span',{class:'ctext',dir:'auto'},q.options[orig]?h('span',null,q.options[orig]):null,im?h('img',{class:'cimg',src:im,alt:'Choice '+U.letter(d)}):null)));});}
   function goTo(i){L.cur=i;L.ver=(L.ver||0)+1;dirty=true;save();clearTimeout(typeT);flush();render();}
   m.appendChild(h('div',{class:'navrow'},h('button',{class:'btn big',disabled:L.cur===0,onclick:function(){goTo(L.cur-1);}},'← Back'),h('span',{class:'spacer'}),
@@ -293,14 +302,15 @@ function doneScreen(){return h('div',{class:'endscreen done'},h('div',{class:'bo
   h('button',{class:'btn',style:'margin-top:30px',onclick:function(){clearLocal();render();}},'Finish (next student)')));}
 
 /* ---------- boot ---------- */
-idbGet().then(function(D){
+Promise.all([idbGet(),E?null:idbGet(EK)]).then(function(r){var D=r[0];if(!E&&r[1])E=r[1];if(D&&D.exam){if(!E)E=D.exam;delete D.exam;}
   // use whichever copy on this computer is newer
   if(D&&(!L||(D.ver||0)>(L.ver||0)||((D.ver||0)===(L.ver||0)&&(D.savedAt||0)>(L.savedAt||0)))){L=D;if(L.offset)U.offset=L.offset;}
-  E=L&&L.exam||E;
+  if(L&&L.exam){E=E||L.exam;delete L.exam;}
+  if(!L)E=null;
   if(L&&L.phase==='exam'){L.phase='resume';save();}   // the page was closed by a power cut, crash or restart
   render();
   if(L){
-    if(!E){U.api('getExam',{code:L.code,id:L.id}).then(function(j){E=j.exam;L.exam=E;save();render();boot();},function(e){if(e.server){clearLocal();render();}else U.alertBox('No connection',e.message+' Your answers are safe on this computer. Reload the page when the internet is back.');});}
+    if(!E){U.api('getExam',{code:L.code,id:L.id}).then(function(j){E=j.exam;keepExam();save();render();boot();},function(e){if(e.server){clearLocal();render();}else U.alertBox('No connection',e.message+' Your answers are safe on this computer. Reload the page when the internet is back.');});}
     else boot();
   }
 });

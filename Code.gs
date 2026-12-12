@@ -78,8 +78,8 @@ const API = {
   },
   listExams(r) {
     auth(r);
-    const counts = {};
-    rows(TAB.RESULTS, RES_COLS).forEach(v => { counts[v[R.exam]] = (counts[v[R.exam]] || 0) + 1; });
+    const counts = {}, rs = tab(TAB.RESULTS, RES_COLS), n = rs.getLastRow();
+    if (n > 1) rs.getRange(2, R.exam + 1, n - 1, 1).getValues().forEach(v => { if (v[0]) counts[v[0]] = (counts[v[0]] || 0) + 1; });
     return { exams: rows(TAB.EXAMS, EXAM_COLS).map(v => ({
       code: String(v[0]), title: String(v[1]), open: v[2] === 'yes', questions: +v[3] || 0, points: +v[4] || 0,
       updated: +v[5] || 0, attempts: counts[v[0]] || 0 })) };
@@ -101,8 +101,7 @@ const API = {
     const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now())]];
     if (row) sh.getRange(row, 1, 1, EXAM_COLS.length).setValues(vals);
     else sh.getRange(sh.getLastRow() + 1, 1, 1, EXAM_COLS.length).setValues(vals);
-    CacheService.getScriptCache().remove('meta3:' + code);
-    CacheService.getScriptCache().remove('sx:' + code);
+    forgetExam(code);
     rescoreExam(code);
     return { code: code };
   },
@@ -125,18 +124,18 @@ const API = {
     const all = rows(TAB.RESULTS, RES_COLS);
     for (let i = all.length - 1; i >= 0; i--) if (String(all[i][R.exam]) === code) { if (all[i][R.answers] === '#blob') deleteBlob('ans:' + all[i][R.id]); rs.getRange(i + 2, 1, 1, RES_COLS.length).clearContent(); }
     CacheService.getScriptCache().remove('sx:' + code);
-    CacheService.getScriptCache().remove('meta3:' + code);
+    forgetExam(code);
     return {};
   },
   results(r) {
     auth(r);
     const code = String(r.code);
-    const ex = loadExam(code);
-    if (!ex) throw new Error('Exam not found');
+    const ex = r.lite ? null : loadExam(code);
+    if (!r.lite && !ex) throw new Error('Exam not found');
     const er = findRow(tab(TAB.EXAMS, EXAM_COLS), 0, code);
     const open = er ? tab(TAB.EXAMS, EXAM_COLS).getRange(er, 3).getValue() === 'yes' : false;
     const list = rows(TAB.RESULTS, RES_COLS).filter(v => String(v[R.exam]) === code).map(fromRow);
-    return { exam: ex, open: open, attempts: list };
+    return { exam: ex || undefined, open: open, attempts: list };
   },
   teacherUpdate(r) {
     auth(r);
@@ -497,7 +496,24 @@ function studentExam(code) {
   b._ex = ex;
   return b;
 }
-function loadExam(code) { const s = getBlob('exam:' + String(code).toUpperCase()); return s ? JSON.parse(s) : null; }
+function loadExam(code) {
+  code = String(code).toUpperCase();
+  const c = CacheService.getScriptCache(), head = c.get('fx:' + code);
+  if (head) {
+    const keys = []; for (let i = 0; i < +head; i++) keys.push('fx:' + code + ':' + i);
+    const got = c.getAll(keys);
+    if (keys.every(k => got[k] != null)) return JSON.parse(keys.map(k => got[k]).join(''));
+  }
+  const s = getBlob('exam:' + code);
+  if (!s) return null;
+  try {
+    const parts = {}; let n = 0;
+    for (let i = 0; i < s.length; i += 90000) parts['fx:' + code + ':' + (n++)] = s.slice(i, i + 90000);
+    if (n <= 40) { c.putAll(parts, 21600); c.put('fx:' + code, String(n), 21600); }
+  } catch (x) {}
+  return JSON.parse(s);
+}
+function forgetExam(code) { const c = CacheService.getScriptCache(); ['meta3:', 'sx:', 'fx:'].forEach(p => c.remove(p + code)); }
 function meta(code) {
   const c = CacheService.getScriptCache(), k = 'meta3:' + code, s = c.get(k);
   if (s) return JSON.parse(s);
@@ -545,12 +561,20 @@ function putBlob(key, str) {
   sh.getRange(sh.getLastRow() + 1, 1, out.length, 3).setValues(out);
 }
 function getBlob(key) {
-  const v = rows(TAB.DATA, ['Key', 'Part', 'Data']).filter(r => r[0] === key).sort((a, b) => +a[1] - +b[1]);
-  return v.length ? v.map(r => String(r[2]).slice(1)).join('') : null;
+  const sh = tab(TAB.DATA, ['Key', 'Part', 'Data']), n = sh.getLastRow();
+  if (n < 2) return null;
+  const keys = sh.getRange(2, 1, n - 1, 1).getValues();
+  let first = -1, last = -1;
+  for (let i = 0; i < keys.length; i++) if (keys[i][0] === key) { if (first < 0) first = i; last = i; }
+  if (first < 0) return null;
+  const v = sh.getRange(first + 2, 1, last - first + 1, 3).getValues().filter(r => r[0] === key).sort((a, b) => +a[1] - +b[1]);
+  return v.map(r => String(r[2]).slice(1)).join('');
 }
 function deleteBlob(key) {
-  const sh = tab(TAB.DATA, ['Key', 'Part', 'Data']), v = rows(TAB.DATA, ['Key', 'Part', 'Data']);
-  for (let i = v.length - 1; i >= 0; i--) if (v[i][0] === key) sh.deleteRow(i + 2);
+  const sh = tab(TAB.DATA, ['Key', 'Part', 'Data']), n = sh.getLastRow();
+  if (n < 2) return;
+  const keys = sh.getRange(2, 1, n - 1, 1).getValues();
+  for (let i = keys.length - 1; i >= 0; i--) if (keys[i][0] === key) sh.deleteRow(i + 2);
 }
 function props() { return PropertiesService.getScriptProperties(); }
 function auth(r) {
