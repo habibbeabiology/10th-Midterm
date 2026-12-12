@@ -134,8 +134,19 @@ const API = {
     if (!r.lite && !ex) throw new Error('Exam not found');
     const er = findRow(tab(TAB.EXAMS, EXAM_COLS), 0, code);
     const open = er ? tab(TAB.EXAMS, EXAM_COLS).getRange(er, 3).getValue() === 'yes' : false;
-    const list = rows(TAB.RESULTS, RES_COLS).filter(v => String(v[R.exam]) === code).map(fromRow);
-    return { exam: ex || undefined, open: open, attempts: list };
+    const list = examRows(code).map(fromRow);
+    if (!r.lite) return { exam: ex, open: open, attempts: list };
+    /* the automatic refresh: a small summary per student, no answers (the teacher page asks for one student's answers when needed) */
+    const m = meta(code);
+    return { open: open, attempts: list.map(o => {
+      const sc = score(o, m); let pending = 0;
+      m.questions.forEach(q => { if (q.type === 'sa' && o.sa[q.id] == null) pending++; if (q.type === 'frq') (q.parts || []).forEach(p => { if (o.sa[q.id + '.' + p.id] == null) pending++; }); });
+      return { id: o.id, name: o.name, cls: o.cls, status: o.status, deadline: o.deadline, lastSeen: o.lastSeen, updated: o.updated, cur: o.cur,
+        reconnects: o.reconnects, rejoin: o.rejoin, key: o.key, startMs: o.startMs, endMs: o.endMs, forgiven: o.forgiven, violations: o.violations,
+        answered: Object.keys(o.answers || {}).length, sum: { total: sc.total, max: sc.max, pending: pending } };
+    }) };
+  },
+  attempt(r) { auth(r); const a = getAttempt(r.id); if (!a) throw new Error('Attempt not found'); return { attempt: a.o };
   },
   teacherUpdate(r) {
     auth(r);
@@ -544,6 +555,16 @@ function tab(name, cols) {
     sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
   }
   return sh;
+}
+/* Only the Results rows of one exam (they sit together because students start at the same time). */
+function examRows(code) {
+  const sh = tab(TAB.RESULTS, RES_COLS), n = sh.getLastRow();
+  if (n < 2) return [];
+  const ex = sh.getRange(2, R.exam + 1, n - 1, 1).getValues();
+  let first = -1, last = -1;
+  for (let i = 0; i < ex.length; i++) if (String(ex[i][0]) === code) { if (first < 0) first = i; last = i; }
+  if (first < 0) return [];
+  return sh.getRange(first + 2, 1, last - first + 1, RES_COLS.length).getValues().filter(v => String(v[R.exam]) === code);
 }
 function rows(name, cols) { const sh = tab(name, cols), n = sh.getLastRow(); return n < 2 ? [] : sh.getRange(2, 1, n - 1, cols.length).getValues(); }
 function findRow(sh, col, value) {

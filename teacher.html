@@ -86,7 +86,7 @@ function examsView(){
       h('div',{style:'text-align:center'},h('div',{class:'small muted'},'Exam code'),h('span',{class:'code'},x.code)),
       openToggle(x,function(){render();}),
       h('div',{class:'row'},
-        h('button',{class:'btn primary',onclick:function(){openResults(x.code);}},'Results'),
+        h('button',{class:'btn primary',onclick:function(e){openResults(x.code,e.target);}},'Results'),
         h('button',{class:'btn',onclick:function(e){var d=busy(e.target,'Loading…');api('getExamFull',{code:x.code}).then(function(j){d();exam=j.exam;dirty=false;go('edit');},function(er){d();fail(er);});}},'Edit'),
         h('button',{class:'btn',title:'Make a copy with a new code',onclick:function(e){var d=busy(e.target,'Copying…');api('getExamFull',{code:x.code}).then(function(j){var c=j.exam;delete c.code;c.title=c.title+' (copy)';return api('saveExam',{exam:c});}).then(function(){d();loadExams();},function(er){d();fail(er);});}},'Copy'),
         h('button',{class:'icon-btn del',title:'Delete exam',onclick:function(){delExam(x);}},'✕')))));
@@ -364,12 +364,22 @@ function printCards(c,sts){
 
 /* ================= results ================= */
 var STATUS={in_progress:['Taking the exam','warn'],kicked:['Left window — FAIL','bad'],unlocked:['Allowed to continue','warn'],submitted:['Submitted','ok'],timeup:['Time ran out','ok']};
-function lite(j){j.exam=res.exam;return j;}   // a refresh brings student rows only; the exam (with pictures) is kept
-function openResults(code){loadRoster().catch(function(){});api('results',{code:code}).then(function(j){res=j;openRow={};go('results');resTimer=setInterval(refresh,6000);},fail);}
-function refresh(){if(view!=='results'||!res)return;var ae=document.activeElement;if(ae&&/INPUT|TEXTAREA/.test(ae.tagName))return;if(document.querySelector('.overlay'))return;
-  api('results',{code:res.exam.code,lite:true}).then(function(j){if(view!=='results')return;res=lite(j);render();},function(){});}
+/* res.attempts = one small summary per student (refreshed every few seconds);
+   res.full[id] = that student's full answers, loaded once and only when needed. */
+var refreshing=false,lastSig='',loadingFull={};
+function lite(j){j.exam=res.exam;j.full=res.full||{};j.attempts.forEach(function(a){var f=j.full[a.id];if(f&&f.updated!==a.updated)delete j.full[a.id];});return j;}
+function openResults(code,btn){var d=busy(btn,'Loading…');loadRoster().catch(function(){});
+  api('results',{code:code}).then(function(j){d();j.full={};j.attempts.forEach(function(a){j.full[a.id]=a;});res=j;lastSig='';openRow={};go('results');resTimer=setInterval(refresh,6000);},function(e){d();fail(e);});}
+function refresh(force){if(view!=='results'||!res||refreshing)return;
+  if(!force){var ae=document.activeElement;if(ae&&/INPUT|TEXTAREA/.test(ae.tagName))return;if(document.querySelector('.overlay'))return;}
+  refreshing=true;
+  return api('results',{code:res.exam.code,lite:true}).then(function(j){refreshing=false;if(view!=='results')return;
+    var sig=JSON.stringify(j.attempts)+j.open;if(sig===lastSig&&!force)return;lastSig=sig;   // nothing changed: don't redraw
+    res=lite(j);render();},function(e){refreshing=false;if(force)fail(e);});}
+function fullOf(a){var f=res.full&&res.full[a.id];return f&&f.updated===a.updated?f:(f&&!a.updated?f:null);}
 function keyOf(q){return q.correct;}
-function scoreOf(a){var auto=0,sa=0,max=0,pending=0;res.exam.questions.forEach(function(q){var p=+q.points||0;max+=p;
+function scoreOf(a){if(!a.answers){var f=fullOf(a);if(f)a=f;else return a.sum||{total:0,max:0,pending:0};}
+  var auto=0,sa=0,max=0,pending=0;res.exam.questions.forEach(function(q){var p=+q.points||0;max+=p;
   if(q.type==='frq'){(q.parts||[]).forEach(function(pt){var v=a.sa[q.id+'.'+pt.id];if(v==null||v==='')pending++;else sa+=+v||0;});}
   else if(q.type==='sa'){var v=a.sa[q.id];if(v==null||v==='')pending++;else sa+=+v||0;}else if(a.answers[q.id]!=null&&a.answers[q.id]===keyOf(q))auto+=p;});
   return{total:auto+sa,max:max,pending:pending};}
@@ -387,8 +397,8 @@ function resultsView(){
     h('div',{class:'row'},h('h2',{style:'margin:0',dir:'auto'},ex.title),h('span',{class:'code'},ex.code),h('span',{class:'spacer'}),
       openToggle({code:ex.code,open:res.open},function(){render();})),
     h('div',{class:'stats'},h('div',{class:'stat'},h('b',null,list.length),'students'),h('div',{class:'stat'},h('b',null,c.taking),'taking now'),h('div',{class:'stat'},h('b',null,c.done),'finished'),h('div',{class:'stat',style:c.kicked?'background:var(--bad2);color:var(--bad)':''},h('b',null,c.kicked),'kicked out')),
-    h('div',{class:'row'},h('span',{class:'small muted'},'Updates by itself every few seconds.'),h('span',{class:'spacer'}),
-      h('button',{class:'btn',onclick:function(){api('results',{code:ex.code,lite:true}).then(function(j){res=lite(j);render();},fail);}},'Refresh now'),
+    h('div',{class:'row'},h('span',{class:'small muted'},'Updates by itself every few seconds.'),h('span',{id:'savingbadge',class:'netbadge'},savingN?'Saving…':'All changes saved ✓'),h('span',{class:'spacer'}),
+      h('button',{class:'btn',onclick:function(e){var d=busy(e.target,'Refreshing…');var p=refresh(true);if(p)p.then(d,d);else d();}},'Refresh now'),
       h('button',{class:'btn',disabled:!list.length,onclick:exportCSV},'Download grades (CSV)'))));
   if(ex.access==='roster'){var started={};list.forEach(function(a){var m=/\|sid:(.+)$/.exec(a.key||'');if(m)started[m[1]]=1;});
     var missing=roster.filter(function(st){return (ex.classes||[]).indexOf(st.cls)>=0&&!started[st.id];});
@@ -399,7 +409,7 @@ function resultsView(){
     h('h2',{style:'color:var(--warn)'},'⏸ '+waiting.length+' student'+(waiting.length===1?' wants':'s want')+' to rejoin'),
     h('p',{style:'margin-top:0'},'They came back after a power or internet cut. If the cut was real, tell each student their code. Each code works once. Their time is paused until they type it.'),
     h('table',null,h('tbody',null,waiting.map(function(a){return h('tr',null,h('td',null,h('b',{dir:'auto'},a.name),' ',h('span',{class:'muted small',dir:'auto'},a.cls||'')),
-      h('td',null,'answered '+Object.keys(a.answers||{}).length+' / '+ex.questions.length),
+      h('td',null,'answered '+(a.answers?Object.keys(a.answers).length:(a.answered||0))+' / '+ex.questions.length),
       h('td',{style:'text-align:right'},h('span',{class:'code',style:'font-size:26px'},rejoinCode(a))));})))));
   if(!list.length){w.appendChild(h('div',{class:'card empty'},res.open?'No students have started yet. Students go to the student link and type code '+ex.code+'.':'The exam is closed. Click “Closed — click to open” when you are ready to start.'));return w;}
   var tb=h('tbody');
@@ -411,13 +421,31 @@ function resultsView(){
       h('td',null,a.violations.length?h('span',{class:'wrong'},a.violations.length+'×'):'0'),
       h('td',{class:'small muted'},U.clock(a.startMs)+' → '+(a.endMs?U.clock(a.endMs):'…')),
       h('td',null,h('button',{class:'btn small',onclick:function(){openRow[a.id]=!openRow[a.id];render();}},openRow[a.id]?'Hide':'Open'))));
+    if(openRow[a.id]&&!fullOf(a)&&!loadingFull[a.id]){loadingFull[a.id]=1;api('attempt',{id:a.id}).then(function(j){delete loadingFull[a.id];res.full[a.id]=j.attempt;render();},function(e){delete loadingFull[a.id];fail(e);});}
     if(openRow[a.id])tb.appendChild(h('tr',{class:'detail'},h('td',{colspan:'7'},detail(a))));});
   w.appendChild(h('section',{class:'card',style:'padding:8px 14px;overflow:auto'},h('table',null,h('thead',null,h('tr',null,['Student','Status','Score','%','Left window','Time',''].map(function(x){return h('th',null,x);}))),tb)));
   return w;
 }
-function update(a,changes,btn){var d=busy(btn,'…');return api('teacherUpdate',{id:a.id,changes:changes}).then(function(){d();return api('results',{code:res.exam.code,lite:true});}).then(function(j){res=lite(j);render();},function(e){d();fail(e);});}
+function patchSummary(o){var i;for(i=0;i<res.attempts.length;i++)if(res.attempts[i].id===o.id){var s=res.attempts[i];
+  ['status','deadline','lastSeen','updated','forgiven','rejoin','endMs','violations','cur'].forEach(function(k){if(k in o)s[k]=o[k];});
+  s.answered=Object.keys(o.answers||{}).length;s.sum=scoreOf(o);}}
+function update(a,changes,btn){
+  var f=fullOf(a)||a,instant=!changes.remove&&!changes.unlock;
+  if(instant){   // show it at once; save in the background
+    if(changes.sa){f.sa=Object.assign({},f.sa);for(var k in changes.sa){if(changes.sa[k]===null)delete f.sa[k];else f.sa[k]=+changes.sa[k];}}
+    if('forgiven' in changes){f.forgiven=!!changes.forgiven;a.forgiven=f.forgiven;}
+    patchSummary(f);lastSig='';render();setSaving(1);}
+  var d=instant?function(){}:busy(btn,'…');
+  return api('teacherUpdate',{id:a.id,changes:changes}).then(function(j){d();if(instant)setSaving(-1);
+    if(j.removed){res.attempts=res.attempts.filter(function(x){return x.id!==a.id;});delete res.full[a.id];delete openRow[a.id];}
+    else if(j.attempt){res.full[a.id]=j.attempt;patchSummary(j.attempt);}
+    lastSig='';var ae=document.activeElement;if(!(ae&&/INPUT/.test(ae.tagName)))render();
+  },function(e){d();if(instant)setSaving(-1);fail(e);refresh(true);});}
+var savingN=0;function setSaving(n){savingN=Math.max(0,savingN+n);var b=document.getElementById('savingbadge');if(b)b.textContent=savingN?'Saving…':'All changes saved ✓';}
 function detail(a){
-  var d=h('div',{style:'padding:6px 4px'});
+  var d=h('div',{style:'padding:6px 4px'}),f=fullOf(a);
+  if(!f)return h('div',{class:'muted',style:'padding:10px'},h('span',{class:'spin'}),'  Loading answers…');
+  a=f;
   var acts=h('div',{class:'row',style:'margin-bottom:12px'});
   if(a.status==='kicked'||a.status==='timeup'){
     var extra=h('input',{type:'number',min:'0',max:'120',value:a.deadline<U.now()+60000?'10':'0',style:'width:80px'});
