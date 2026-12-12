@@ -470,11 +470,11 @@ function detail(a){
         if(isText(pt))pr.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},r.t&&String(r.t).trim()?r.t:'— no written answer —'));
         if(isClado(pt))pr.appendChild(r.c&&r.c.top&&r.c.top.length?U.cladoView(r.c):h('div',{class:'muted small'},'— no cladogram —'));
         if(isGraph(pt))pr.appendChild(r.g&&r.g.items&&r.g.items.length?U.graphView(r.g,{axes:pt.axes!==false,xLabel:pt.xLabel,yLabel:pt.yLabel}):h('div',{class:'muted small'},'— no graph —'));
-        pr.appendChild(noteBox(a,key,pt.points));
+        var nb=noteBox(a,key,pt.points);if(nb)pr.appendChild(nb);
         pr.appendChild(h('label',{class:'row small',style:'gap:6px'},'Points:',h('input',{type:'number',min:'0',max:String(pt.points),step:'0.5',style:'width:90px',value:a.sa[key]!=null?a.sa[key]:'',
           onchange:function(e){var o={};o[key]=e.target.value===''?null:e.target.value;update(a,{sa:o});}}),' / '+pt.points));
         row.appendChild(pr);});}
-    else if(q.type==='sa'){row.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},U.answerText(q,ans)));row.appendChild(noteBox(a,q.id,q.points));
+    else if(q.type==='sa'){row.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},U.answerText(q,ans)));var nb2=noteBox(a,q.id,q.points);if(nb2)row.appendChild(nb2);
       row.appendChild(h('label',{class:'row small',style:'gap:6px'},'Points:',h('input',{type:'number',min:'0',max:String(q.points),step:'0.5',style:'width:90px',value:a.sa[q.id]!=null?a.sa[q.id]:'',
         onchange:function(e){var o={};o[q.id]=e.target.value===''?null:e.target.value;update(a,{sa:o});}}),' / '+q.points));}
     else{var ok=ans!=null&&ans===keyOf(q);row.appendChild(h('div',null,'Answer: ',h('span',{dir:'auto',class:ok?'right':'wrong'},U.answerText(q,ans)),ok?'  ✓':'  ✗  (correct: '+U.answerText(q,keyOf(q))+')'));}
