@@ -204,8 +204,11 @@ function qCard(q,i){
       if(isClado(p)){
         card.appendChild(U.field('Organisms (taxa) for the cladogram — one per line or separated by commas',h('textarea',{dir:'auto',style:'min-height:56px;margin-top:4px',value:(p.taxa||[]).join('\n'),placeholder:'e.g.\nLamprey\nShark\nFrog\nLizard\nHuman',
           oninput:function(e){p.taxa=e.target.value.split(/[\n,]+/).map(function(x){return x.trim();}).filter(Boolean).slice(0,30);ch();}}),'Leave empty if students must write the organisms themselves.'));
-        card.appendChild(h('div',{class:'small muted'},'Students join organisms into groups (clades) and the tool draws the cladogram. They click a branch to add shared derived characters (hash marks).'));
-        card.appendChild(h('button',{class:'btn small',style:'margin-top:8px',onclick:function(){U.openModal(function(b,c){b.appendChild(h('h2',null,'What students will see'));b.appendChild(U.cladoEditor({taxa:p.taxa}));b.appendChild(h('div',{class:'row'},h('button',{class:'btn primary',onclick:c},'Close')));},{wide:true});}},'Try the cladogram tool'));
+        var cs=h('select',{style:'width:auto',onchange:function(e){p.cstyle=e.target.value;ch();redraw();}},h('option',{value:'draw'},'Draw it (lines, branch points, labels)'),h('option',{value:'join'},'Build it by joining groups'));cs.value=p.cstyle==='join'?'join':'draw';
+        card.appendChild(h('div',{class:'row',style:'margin-top:8px'},h('span',{class:'small'},'How students make the cladogram:'),cs));
+        card.appendChild(h('div',{class:'small muted'},p.cstyle==='join'?'Students join organisms into groups (clades) and the tool draws the cladogram. They click a branch to add shared derived characters (hash marks).':
+          'Students draw it like on paper: lines for branches, labels at the line ends, and hash marks with the shared derived characters.'));
+        card.appendChild(h('button',{class:'btn small',style:'margin-top:8px',onclick:function(){U.openModal(function(b,c){b.appendChild(h('h2',null,'What students will see'));b.appendChild((p.cstyle==='join'?U.cladoEditor:U.cladrawEditor)({taxa:p.taxa}));b.appendChild(h('div',{class:'row'},h('button',{class:'btn primary',onclick:c},'Close')));},{wide:true});}},'Try the cladogram tool'));
       }
       if(isGraph(p)){
         card.appendChild(h('div',{class:'row',style:'margin-top:8px'},
@@ -468,7 +471,7 @@ function detail(a){
       (q.parts||[]).forEach(function(pt){var r=A[pt.id]||{},key=q.id+'.'+pt.id;
         var pr=h('div',{style:'margin:10px 0 6px 14px'},h('div',null,h('b',null,'('+pt.label+') '),h('span',{dir:'auto'},pt.text),h('span',{class:'muted small'},'  ('+pt.points+' pt)')));
         if(isText(pt))pr.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},r.t&&String(r.t).trim()?r.t:'— no written answer —'));
-        if(isClado(pt))pr.appendChild(r.c&&r.c.top&&r.c.top.length?U.cladoView(r.c):h('div',{class:'muted small'},'— no cladogram —'));
+        if(isClado(pt))pr.appendChild(U.cladoHas(r.c)?U.anyCladoView(r.c):h('div',{class:'muted small'},'— no cladogram —'));
         if(isGraph(pt))pr.appendChild(r.g&&r.g.items&&r.g.items.length?U.graphView(r.g,{axes:pt.axes!==false,xLabel:pt.xLabel,yLabel:pt.yLabel}):h('div',{class:'muted small'},'— no graph —'));
         var nb=noteBox(a,key,pt.points);if(nb)pr.appendChild(nb);
         pr.appendChild(h('label',{class:'row small',style:'gap:6px'},'Points:',h('input',{type:'number',min:'0',max:String(pt.points),step:'0.5',style:'width:90px',value:a.sa[key]!=null?a.sa[key]:'',
@@ -488,7 +491,7 @@ function noteBox(a,key,max){var n=a.notes&&a.notes[key];if(!n)return null;
 function partsOf(ex){var out=[];ex.questions.forEach(function(q,i){
   if(q.type==='sa')out.push({key:q.id,q:q,qn:i+1,label:'Q'+(i+1),text:q.text,points:+q.points||0,rubric:q.rubric||'',mode:'text'});
   if(q.type==='frq')(q.parts||[]).forEach(function(p){out.push({key:q.id+'.'+p.id,q:q,p:p,qn:i+1,label:'Q'+(i+1)+'('+p.label+')',text:p.text,points:+p.points||0,rubric:p.rubric||'',mode:p.mode||'text'});});});return out;}
-function cladoText(c){if(!c||!c.top||!c.top.length)return '';function f(id){var t=(c.traits&&c.traits[id]||[]);var s=c.kids&&c.kids[id]?'('+c.kids[id].map(f).join(', ')+')':(c.names&&c.names[id]||'?');return s+(t.length?' [trait on this branch: '+t.join('; ')+']':'');}
+function cladoText(c){if(c&&c.kind==='cladraw')return U.cladrawText(c);if(!c||!c.top||!c.top.length)return '';function f(id){var t=(c.traits&&c.traits[id]||[]);var s=c.kids&&c.kids[id]?'('+c.kids[id].map(f).join(', ')+')':(c.names&&c.names[id]||'?');return s+(t.length?' [trait on this branch: '+t.join('; ')+']':'');}
   return c.top.length===1?f(c.top[0]):'NOT FULLY JOINED: '+c.top.map(f).join(' | ');}
 function graphText(g,pt){if(!g||!g.items||!g.items.length)return '';var C=['black','blue','red','green'];
   function X(x){return Math.round(x);}
@@ -521,7 +524,7 @@ function exportFRQ(e){
             else{var A=ans&&typeof ans==='object'?ans[x.p.id]||{}:{};
               if(A.t&&String(A.t).trim())o.written=String(A.t);
               if(A.g&&A.g.items&&A.g.items.length){o.graph_description=graphText(A.g,x.p);o.graph_svg=U.graphView(A.g,{axes:x.p.axes!==false,xLabel:x.p.xLabel,yLabel:x.p.yLabel}).querySelector('svg').outerHTML;}
-              if(A.c&&A.c.top&&A.c.top.length){o.cladogram_text=cladoText(A.c);o.cladogram_svg=U.cladoView(A.c).querySelector('svg').outerHTML;}}
+              if(U.cladoHas(A.c)){o.cladogram_text=cladoText(A.c);o.cladogram_svg=U.anyCladoView(A.c).querySelector('svg').outerHTML;}}
             if(!o.written&&!o.graph_description&&!o.cladogram_text)o.blank=true;
             r.answers[x.key]=o;});return r;});
         var out={format:'frq-answers-v1',exam_code:ex.code,exam_title:ex.title,created:new Date().toISOString(),

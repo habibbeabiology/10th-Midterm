@@ -206,3 +206,5 @@ body.sheet-docked .fsheet{top:64px;bottom:14px;right:14px;left:auto!important;wi
 .aisugg{background:#eef4ff;border:1px solid #c9dbff;border-radius:8px;padding:8px 10px;margin:6px 0;font-size:14px}
 .aisugg.flag{background:var(--warn2);border-color:#f0d29a}
 tr.flagrow{background:var(--warn2)}
+
+.cdsvg{cursor:crosshair;touch-action:none}

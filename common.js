@@ -346,5 +346,135 @@ U.formulaPanel=function(cfg,onClose){
   return floatPanel('Formula sheet','fsheet',body,onClose);
 };
 
+/* ---------------- Cladogram drawing tool (like on paper: lines, nodes, labels at line ends, traits) ----------------
+   Data: {v:1, kind:'cladraw', nodes:[{id,x,y}], edges:[{id,a,b}], labels:{nodeId:text}, traits:[{id,e,f,s}]}
+   Space 1000 x 600. A trait sits on edge e at fraction f (0 = end a, 1 = end b). */
+var CW=1000,CH=600,CSNAP=25,NODE_R=20,EDGE_R=14;
+function cdModel(d){var m={v:1,kind:'cladraw',nodes:[],edges:[],labels:{},traits:[],n:0};
+  if(d&&d.kind==='cladraw'){m.nodes=(d.nodes||[]).map(function(p){return{id:String(p.id),x:gnum(p.x),y:gnum(p.y)};});
+    m.edges=(d.edges||[]).map(function(e){return{id:String(e.id),a:String(e.a),b:String(e.b)};});
+    Object.keys(d.labels||{}).forEach(function(k){m.labels[k]=String(d.labels[k]).slice(0,40);});
+    m.traits=(d.traits||[]).map(function(t){return{id:String(t.id),e:String(t.e),f:Math.max(0,Math.min(1,+t.f||0.5)),s:String(t.s||'').slice(0,60)};});m.n=+d.n||500;}
+  return m;}
+function cdNode(m,id){for(var i=0;i<m.nodes.length;i++)if(m.nodes[i].id===id)return m.nodes[i];return null;}
+function cdDeg(m,id){var c=0;m.edges.forEach(function(e){if(e.a===id||e.b===id)c++;});return c;}
+function cdSvg(m,opt){opt=opt||{};
+  var svg=sv('svg',{viewBox:'0 0 '+CW+' '+CH,class:'gsvg cdsvg'});svg.appendChild(sv('rect',{x:0,y:0,width:CW,height:CH,fill:'#fff'}));
+  if(opt.edit){var g=sv('g',{fill:'#cfdae6'});for(var x=CSNAP;x<CW;x+=CSNAP)for(var y=CSNAP;y<CH;y+=CSNAP)g.appendChild(sv('circle',{cx:x,cy:y,r:1.6}));svg.appendChild(g);}
+  var gE=sv('g',{}),gT=sv('g',{}),gN=sv('g',{}),gL=sv('g',{});[gE,gT,gN,gL].forEach(function(x){svg.appendChild(x);});
+  m.edges.forEach(function(e){var A=cdNode(m,e.a),B=cdNode(m,e.b);if(!A||!B)return;
+    gE.appendChild(sv('line',{x1:A.x,y1:A.y,x2:B.x,y2:B.y,stroke:opt.hot===e.id?'#0f6e5c':'#111827','stroke-width':opt.hot===e.id?7:4,'stroke-linecap':'round'}));});
+  m.traits.forEach(function(t){var e=null;m.edges.forEach(function(x){if(x.id===t.e)e=x;});if(!e)return;var A=cdNode(m,e.a),B=cdNode(m,e.b);if(!A||!B)return;
+    var px=A.x+(B.x-A.x)*t.f,py=A.y+(B.y-A.y)*t.f,len=Math.hypot(B.x-A.x,B.y-A.y)||1,ux=(B.x-A.x)/len,uy=(B.y-A.y)/len;
+    gT.appendChild(sv('line',{x1:px-uy*13,y1:py+ux*13,x2:px+uy*13,y2:py-ux*13,stroke:'#c62828','stroke-width':4}));
+    gT.appendChild(sv('text',{x:px+16,y:py+6,'font-size':18,'font-weight':700,fill:'#c62828'},t.s));});
+  m.nodes.forEach(function(p){var deg=cdDeg(m,p.id),lab=m.labels[p.id];
+    if(opt.edit||deg>2||deg===0)gN.appendChild(sv('circle',{cx:p.x,cy:p.y,r:opt.edit?(deg===1?7:6):5,fill:opt.hotNode===p.id?'#0f6e5c':(deg===1&&!lab&&opt.edit?'#fff':'#111827'),stroke:'#111827','stroke-width':2}));
+    if(lab){var up=false;m.edges.forEach(function(e){if(e.a===p.id||e.b===p.id){var o=cdNode(m,e.a===p.id?e.b:e.a);if(o&&o.y>p.y+4)up=true;}});
+      gL.appendChild(sv('text',up&&deg===1?{x:p.x,y:p.y-14,'text-anchor':'middle','font-size':20,'font-weight':700,fill:'#111827'}:{x:p.x+12,y:p.y+7,'font-size':20,'font-weight':700,fill:'#111827'},lab));}});
+  if(!m.edges.length&&!opt.edit)svg.appendChild(sv('text',{x:500,y:300,'text-anchor':'middle','font-size':20,fill:'#5d6878'},'(empty)'));
+  return svg;}
+U.cladrawView=function(d){var w=h('div',{class:'gview'});w.appendChild(cdSvg(cdModel(d),{}));return w;};
+/* The tree the drawing shows, as text (used when Claude grades). */
+U.cladrawText=function(d){var m=cdModel(d);if(!m.edges.length)return '';
+  var nb={};m.nodes.forEach(function(p){nb[p.id]=[];});m.edges.forEach(function(e){if(nb[e.a]&&nb[e.b]){nb[e.a].push(e);nb[e.b].push(e);}});
+  function other(e,id){return e.a===id?e.b:e.a;}
+  function tag(e){var t=m.traits.filter(function(x){return x.e===e.id;}).map(function(x){return x.s;});return t.length?' [trait on this branch: '+t.join('; ')+']':'';}
+  var seen={},comps=[];
+  m.nodes.forEach(function(p){if(seen[p.id]||!nb[p.id].length)return;var comp=[],st=[p.id];seen[p.id]=1;
+    while(st.length){var id=st.pop();comp.push(id);nb[id].forEach(function(e){var o=other(e,id);if(!seen[o]){seen[o]=1;st.push(o);}});}comps.push(comp);});
+  function txt(comp){var cand=comp.filter(function(id){return nb[id].length===1&&!m.labels[id];});if(!cand.length)cand=comp;
+    var root=cand.slice().sort(function(a,b){return cdNode(m,b).y-cdNode(m,a).y;})[0],vis={};
+    function ex(n,par){vis[n]=1;var kids=nb[n].filter(function(e){return other(e,n)!==par;});
+      if(!kids.length)return m.labels[n]||'(unlabelled end)';
+      var parts=kids.map(function(e){var o=other(e,n);return vis[o]?'(loop)':ex(o,n)+tag(e);});
+      if(kids.length===1&&!m.labels[n])return parts[0];
+      return '('+parts.join(', ')+')'+(m.labels[n]?' {label at branch point: '+m.labels[n]+'}':'');}
+    return ex(root,null);}
+  var s=comps.map(txt);
+  var loose=m.nodes.filter(function(p){return !nb[p.id].length&&m.labels[p.id];}).map(function(p){return m.labels[p.id];});
+  return (s.length>1?'NOT CONNECTED — separate pieces: '+s.join(' | '):s[0]||'')+(loose.length?' · labels not on any line: '+loose.join(', '):'');};
+U.cladrawEditor=function(opt){
+  var m=cdModel(opt.data),hist=[],tool='line',drag=null,svg=null,inputBox=null,hot=null,hotNode=null,clearArmed=false;
+  var taxa=(opt.taxa||[]).filter(Boolean),dl='cdl'+Math.random().toString(36).slice(2,8);
+  var box=h('div',{class:'gbox'}),bar=h('div',{class:'gbar'}),hint=h('div',{class:'ghint'}),msg=h('div',{class:'ghint',style:'color:var(--bad);min-height:1.1em;margin:4px 2px 0'});
+  var TOOLS=[['line','╱ Line'],['node','● Node'],['label','A Label'],['trait','✕ Trait'],['move','✥ Move'],['erase','⌫ Eraser']];
+  var HINT={line:'Drag to draw a branch. Start or end on a line to connect to it (a branch point is made there).',node:'Click on a line to add a branch point. Click empty space for a loose point.',
+    label:'Click the end of a line, then type the organism’s name and press Enter.',trait:'Click on a line, type the shared derived character (for example “jaws”), press Enter.',
+    move:'Drag a point to move it. The lines follow.',erase:'Click a line, a point, a label or a trait to remove it.'};
+  function say(t){msg.textContent=t||'';}
+  function push(){hist.push(JSON.stringify(m));if(hist.length>80)hist.shift();}
+  function out(){return m.edges.length||Object.keys(m.labels).length?JSON.parse(JSON.stringify(m)):null;}
+  function changed(){draw();tools();if(opt.onChange)opt.onChange(out());}
+  function P(e){var r=svg.getBoundingClientRect();return{x:Math.max(0,Math.min(CW,(e.clientX-r.left)/r.width*CW)),y:Math.max(0,Math.min(CH,(e.clientY-r.top)/r.height*CH))};}
+  function snap(p){return{x:Math.round(p.x/CSNAP)*CSNAP,y:Math.round(p.y/CSNAP)*CSNAP};}
+  function nearNode(p,r){var best=null,bd=r||NODE_R;m.nodes.forEach(function(n){var d=Math.hypot(n.x-p.x,n.y-p.y);if(d<bd){bd=d;best=n;}});return best;}
+  function nearEdge(p,r){var best=null,bd=r||EDGE_R,bt=0;m.edges.forEach(function(e){var A=cdNode(m,e.a),B=cdNode(m,e.b);if(!A||!B)return;var d=segDist(p.x,p.y,A.x,A.y,B.x,B.y);
+      if(d<bd){bd=d;best=e;var dx=B.x-A.x,dy=B.y-A.y,l=dx*dx+dy*dy;bt=l?Math.max(0,Math.min(1,((p.x-A.x)*dx+(p.y-A.y)*dy)/l)):0;}});return best?{e:best,t:bt}:null;}
+  function addNode(p){var n={id:'n'+(m.n++),x:Math.round(p.x),y:Math.round(p.y)};m.nodes.push(n);return n;}
+  function split(e,t){var A=cdNode(m,e.a),B=cdNode(m,e.b),n=addNode({x:A.x+(B.x-A.x)*t,y:A.y+(B.y-A.y)*t});
+    var e2={id:'e'+(m.n++),a:n.id,b:e.b};e.b=n.id;m.edges.push(e2);
+    m.traits.forEach(function(tr){if(tr.e!==e.id)return;if(tr.f>t){tr.e=e2.id;tr.f=(tr.f-t)/(1-t||1);}else tr.f=tr.f/(t||1);});return n;}
+  /* where a line starts or ends: an existing point, a point made on a line, or a new point on the grid */
+  function resolve(p){var n=nearNode(p);if(n)return n;var ne=nearEdge(p);if(ne){if(ne.t<0.06)return cdNode(m,ne.e.a);if(ne.t>0.94)return cdNode(m,ne.e.b);return split(ne.e,ne.t);}return addNode(snap(p));}
+  function cleanup(){m.nodes=m.nodes.filter(function(n){return cdDeg(m,n.id)>0||m.labels[n.id];});
+    var ids={};m.edges.forEach(function(e){ids[e.id]=1;});m.traits=m.traits.filter(function(t){return ids[t.e];});}
+  function ask(p,placeholder,initial,done){closeInput();var inp=h('input',{type:'text',maxlength:placeholder==='Organism name'?'40':'60',class:'gtxt',dir:'auto',placeholder:placeholder,value:initial||''});
+    if(placeholder==='Organism name'&&taxa.length){inp.setAttribute('list',dl);}
+    var el=h('div',{class:'gtxtwrap',style:'left:'+(p.x/CW*100)+'%;top:'+(p.y/CH*100)+'%'},inp,taxa.length&&placeholder==='Organism name'?h('datalist',{id:dl},taxa.map(function(t){return h('option',{value:t});})):null);
+    box.appendChild(el);inputBox={el:el,inp:inp,done:done};
+    inp.addEventListener('keydown',function(e){e.stopPropagation();if(e.key==='Enter'){e.preventDefault();closeInput(true);}if(e.key==='Escape'){e.preventDefault();closeInput(false);}});
+    inp.addEventListener('blur',function(){setTimeout(function(){if(inputBox&&inputBox.inp===inp)closeInput(true);},150);});inp.focus();}
+  function closeInput(commit){if(!inputBox)return;var b=inputBox;inputBox=null;b.el.remove();if(commit)b.done(b.inp.value.trim());}
+  function down(e){if(e.button>0)return;e.preventDefault();say('');var p=P(e);
+    if(tool==='line'){drag={from:p,to:p};svg.setPointerCapture(e.pointerId);return;}
+    if(tool==='move'){var n=nearNode(p);if(n){push();drag={node:n};hotNode=n.id;svg.setPointerCapture(e.pointerId);draw();}else say('Drag one of the points (the dots) to move it.');return;}
+    if(tool==='node'){push();var ne=nearEdge(p);if(ne)split(ne.e,ne.t);else addNode(snap(p));changed();return;}
+    if(tool==='label'){var n2=nearNode(p,26);if(!n2){var ne2=nearEdge(p,20);if(ne2)n2=ne2.t<0.5?cdNode(m,ne2.e.a):cdNode(m,ne2.e.b);}
+      if(!n2){say('Click on the end of a line to label it. Draw the line first with “Line”.');return;}
+      var target=n2;ask(target,'Organism name',m.labels[target.id],function(v){push();if(v)m.labels[target.id]=v;else delete m.labels[target.id];changed();});return;}
+    if(tool==='trait'){var ne3=nearEdge(p,20);if(!ne3){say('Click on a line to put a trait on that branch.');return;}
+      var te=ne3.e,tf=ne3.t;ask(p,'Shared trait, e.g. jaws','',function(v){if(!v)return;push();m.traits.push({id:'t'+(m.n++),e:te.id,f:Math.max(0.08,Math.min(0.92,tf)),s:v});changed();});return;}
+    if(tool==='erase'){eraseAt(p);}}
+  function eraseAt(p){
+    var best=null,bd=22;m.traits.forEach(function(t){var e=null;m.edges.forEach(function(x){if(x.id===t.e)e=x;});if(!e)return;var A=cdNode(m,e.a),B=cdNode(m,e.b);
+      var px=A.x+(B.x-A.x)*t.f,py=A.y+(B.y-A.y)*t.f,d=Math.min(Math.hypot(px-p.x,py-p.y),(p.x>px&&p.x<px+16+t.s.length*10&&Math.abs(p.y-py+2)<14)?0:1e9);if(d<bd){bd=d;best=t;}});
+    if(best){push();m.traits.splice(m.traits.indexOf(best),1);changed();return;}
+    for(var id in m.labels){var n=cdNode(m,id);if(!n)continue;var w=m.labels[id].length*11;if((Math.abs(p.x-n.x)<w/2+8&&p.y<n.y&&p.y>n.y-34)||(p.x>n.x+8&&p.x<n.x+16+w&&Math.abs(p.y-n.y)<14)){push();delete m.labels[id];changed();return;}}
+    var nn=nearNode(p,14);if(nn){push();m.edges=m.edges.filter(function(e){return e.a!==nn.id&&e.b!==nn.id;});delete m.labels[nn.id];m.nodes.splice(m.nodes.indexOf(nn),1);cleanup();changed();return;}
+    var ne=nearEdge(p);if(ne){push();m.edges.splice(m.edges.indexOf(ne.e),1);cleanup();changed();return;}
+    say('Nothing here to remove.');}
+  function move(e){if(!drag)return;var p=P(e);
+    if(drag.node){var q=snap(p),hit=null;m.nodes.forEach(function(n){if(n!==drag.node&&Math.hypot(n.x-q.x,n.y-q.y)<1)hit=n;});if(!hit){drag.node.x=q.x;drag.node.y=q.y;draw();}return;}
+    drag.to=p;var a=nearNode(drag.from)||snapOrEdge(drag.from),b=nearNode(p)||snapOrEdge(p);hot=null;draw();
+    svg.appendChild(sv('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:'#0f6e5c','stroke-width':4,'stroke-dasharray':'10 7','stroke-linecap':'round'}));}
+  function snapOrEdge(p){var ne=nearEdge(p);if(ne){var A=cdNode(m,ne.e.a),B=cdNode(m,ne.e.b);return{x:A.x+(B.x-A.x)*ne.t,y:A.y+(B.y-A.y)*ne.t};}return snap(p);}
+  function up(){if(!drag)return;var d=drag;drag=null;hotNode=null;
+    if(d.node){cleanup();changed();return;}
+    var a0=nearNode(d.from)||snapOrEdge(d.from),b0=nearNode(d.to)||snapOrEdge(d.to);
+    if(Math.hypot(b0.x-a0.x,b0.y-a0.y)<20){draw();say('Drag a little further to draw a line.');return;}
+    push();var A=resolve(d.from),B=resolve(d.to);
+    if(A===B||m.edges.some(function(e){return(e.a===A.id&&e.b===B.id)||(e.a===B.id&&e.b===A.id);})){hist.pop();draw();return;}
+    if(m.edges.length>=200){hist.pop();say('That is a lot of lines. Erase some first.');draw();return;}
+    m.edges.push({id:'e'+(m.n++),a:A.id,b:B.id});changed();}
+  function draw(){var s=cdSvg(m,{edit:true,hot:hot,hotNode:hotNode});if(svg)box.replaceChild(s,svg);else box.appendChild(s);svg=s;
+    s.addEventListener('pointerdown',down);s.addEventListener('pointermove',move);s.addEventListener('pointerup',up);s.addEventListener('pointercancel',up);}
+  function undo(){if(!hist.length)return;closeInput(false);var o=JSON.parse(hist.pop());m.nodes=o.nodes;m.edges=o.edges;m.labels=o.labels;m.traits=o.traits;m.n=o.n;changed();}
+  function tools(){bar.innerHTML='';
+    TOOLS.forEach(function(t){bar.appendChild(h('button',{type:'button',class:'gbtn'+(tool===t[0]?' on':''),onclick:function(){tool=t[0];closeInput(true);say('');tools();}},t[1]));});
+    bar.appendChild(h('span',{class:'gsep'}));
+    bar.appendChild(h('button',{type:'button',class:'gbtn',disabled:!hist.length,onclick:undo},'↶ Undo'));
+    bar.appendChild(h('button',{type:'button',class:'gbtn'+(clearArmed?' danger':''),disabled:!m.edges.length&&!m.nodes.length,onclick:function(){
+      if(!clearArmed){clearArmed=true;tools();setTimeout(function(){clearArmed=false;tools();},3000);return;}clearArmed=false;push();m.nodes=[];m.edges=[];m.labels={};m.traits=[];changed();}},clearArmed?'Click again to clear all':'Clear'));
+    hint.textContent=HINT[tool];}
+  draw();tools();
+  var w=h('div',{class:'gtool'},bar,hint,box,msg);
+  if(taxa.length)w.appendChild(h('div',{class:'small muted',style:'margin-top:4px'},'Organisms: '+taxa.join(' · ')));
+  return w;
+};
+/* Show any saved cladogram (drawn or built by joining). */
+U.anyCladoView=function(d){return d&&d.kind==='cladraw'?U.cladrawView(d):U.cladoView(d);};
+U.cladoHas=function(d){return !!(d&&((d.top&&d.top.length)||(d.edges&&d.edges.length)));};
+
 G.U=U;
 })(window);

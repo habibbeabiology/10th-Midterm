@@ -59,7 +59,9 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
 - **Short answer**: one written answer; you give the points.
 - **Free response (FRQ)**: a stem (scenario, data, optional picture) with parts (a), (b), (c)… Each part has its own points and answer type: **Written answer**, **Graph**, or **Written + graph**. For graph parts you can draw the x and y axes for students (with or without axis labels) or leave the paper blank so students draw and label everything themselves. Use **Try the graph tool** to see what students get.
 - The graph tool is grid paper with: **Point**, **Line**, **Bar**, **Draw** (freehand), **Label** (type text such as axis titles, units, scale numbers and a key), **Eraser**, **Undo**, **Clear**, four colours for different data sets, and **Snap to grid**.
-- **Cladogram** parts (or **Written + cladogram**): you can list the organisms (taxa), or leave the list empty so students type their own. Students click two or more organisms or groups and press **Join** to make a clade, and repeat until the tree is complete; the tool draws a standard diagonal cladogram. They click a branch to add a **shared derived character**, drawn as a red hash mark with its name. They can also split a group, move names left/right, undo, and start over.
+- **Cladogram** parts (or **Written + cladogram**): you can list the organisms (taxa) — students then get them as suggestions — or leave the list empty. Choose how students make it:
+  - **Draw it** (default): like on paper. **Line** draws a branch (start or end on another line to branch off it), **Node** adds a branch point on a line, **Label** names the end of a line, **Trait** puts a red hash mark with a shared derived character on a line, plus **Move**, **Eraser**, **Undo** and **Clear**.
+  - **Build it by joining groups**: students select organisms and press **Join**; the tool draws the cladogram.
 - You grade each FRQ part in Results: the student's writing and graph appear under the part, with a points box for each part.
 
 ## How many students at once?
