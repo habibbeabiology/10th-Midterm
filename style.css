@@ -208,3 +208,6 @@ body.sheet-docked .fsheet{top:64px;bottom:14px;right:14px;left:auto!important;wi
 tr.flagrow{background:var(--warn2)}
 
 .cdsvg{cursor:crosshair;touch-action:none}
+
+.zoomable{cursor:zoom-in}
+.modal.zoombox{max-width:min(1200px,96vw);max-height:94vh}
