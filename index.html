@@ -16,7 +16,8 @@
 var h=U.h, LK='onlineExamAttempt_v1';
 /* Local copy, saved on this computer after every change:
    {id, code, exam, order, optOrder, answers, cur, deadline, lastTick, offset, warningsUsed, phase, name, cls, kickReason, status} */
-var L=U.fetchStore(LK);
+var PREVIEW=location.hash==='#preview';
+var L=PREVIEW?null:U.fetchStore(LK);
 var EK=LK+'_exam';        // the exam itself (pictures included) is stored once under its own key
 var E=L?(L.exam||U.fetchStore(EK)||null):null;    // the exam (no answer key; that stays on the server); only reused mid-exam
 if(L&&L.exam){delete L.exam;}
@@ -30,8 +31,8 @@ function idb(){if(!IDB)IDB=new Promise(function(res){try{var r=indexedDB.open('o
 function idbPut(v){if(v)v=JSON.parse(JSON.stringify(v));idb().then(function(db){if(!db)return;try{var tx=db.transaction('kv','readwrite',{durability:'strict'});tx.objectStore('kv').put(v,LK);}catch(e){try{db.transaction('kv','readwrite').objectStore('kv').put(v,LK);}catch(e2){}}});}
 function idbGet(key){return idb().then(function(db){if(!db)return null;return new Promise(function(res){try{var g=db.transaction('kv').objectStore('kv').get(key||LK);g.onsuccess=function(){res(g.result||null);};g.onerror=function(){res(null);};}catch(e){res(null);}});});}
 /* Each click saves only the student's own record (a few KB). The exam is saved once by keepExam(). */
-function save(){if(!L)return;L.offset=U.offset;L.savedAt=Date.now();var c=Object.assign({},L);delete c.exam;U.store(LK,c);idbPut(c);}
-function keepExam(){if(!E)return;U.store(EK,E);idb().then(function(db){if(!db)return;try{db.transaction('kv','readwrite').objectStore('kv').put(E,EK);}catch(e){}});}
+function save(){if(!L||L.preview)return;L.offset=U.offset;L.savedAt=Date.now();var c=Object.assign({},L);delete c.exam;U.store(LK,c);idbPut(c);}
+function keepExam(){if(!E||PREVIEW)return;U.store(EK,E);idb().then(function(db){if(!db)return;try{db.transaction('kv','readwrite').objectStore('kv').put(E,EK);}catch(e){}});}
 function clearLocal(){U.store(LK,null);U.store(EK,null);idbPut(null);idb().then(function(db){if(db)try{db.transaction('kv','readwrite').objectStore('kv').delete(EK);}catch(e){}});L=null;E=null;}
 function isFS(){return !!(document.fullscreenElement||document.webkitFullscreenElement);}
 function enterFS(){var el=document.documentElement,p;
@@ -39,7 +40,7 @@ function enterFS(){var el=document.documentElement,p;
   return Promise.resolve(p).then(function(){try{if(navigator.keyboard&&navigator.keyboard.lock)navigator.keyboard.lock().catch(function(){});}catch(e){}});}
 function exitFS(){expectingExit=true;setTimeout(function(){expectingExit=false;},1500);try{if(navigator.keyboard&&navigator.keyboard.unlock)navigator.keyboard.unlock();}catch(e){}
   if(isFS()){try{(document.exitFullscreen||document.webkitExitFullscreen).call(document);}catch(e){}}}
-function monitoring(){return L&&L.phase==='exam';}
+function monitoring(){return L&&L.phase==='exam'&&!L.preview;}
 function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
 
 /* Keep trying when the server is busy or the internet blinks (70 students pressing Start at once). */
@@ -54,6 +55,7 @@ function setNet(s){net=s;var b=document.getElementById('net');if(b){b.textConten
 /* ---------- saving: after every answer and every question change ---------- */
 function flush(){
   if(!L||L.phase!=='exam')return;
+  if(L.preview){dirty=false;setNet('ok');return;}
   if(saving){again=true;return;}
   clearTimeout(retryT);saving=true;again=false;dirty=false;setNet('saving');
   U.api('save',{id:L.id,answers:L.answers,cur:L.cur,ver:L.ver||0,at:U.now()}).then(function(j){
@@ -72,7 +74,8 @@ window.addEventListener('online',function(){if(monitoring()&&dirty)flush();});
 function applyServer(a){if(!a||!L)return;
   if(a.status==='kicked'&&L.phase==='exam')lockLocal(L.kickReason||'You left the exam window');
   if(a.status==='timeup'&&L.phase==='exam'){L.phase='done';L.status='timeup';save();exitFS();render();}
-  if(a.deadline&&a.deadline!==L.deadline){L.deadline=a.deadline;save();}}
+  if(a.deadline&&a.deadline!==L.deadline){var more=a.deadline-L.deadline;L.deadline=a.deadline;
+  if(more>30000&&L.phase==='exam'){var mn=Math.round(more/60000);toast('⏱ Your teacher gave you '+mn+' more minute'+(mn===1?'':'s')+'.');if(a.deadline-U.now()>10*60000)L.w10=false;if(a.deadline-U.now()>5*60000)L.w5=false;}save();}}
 function adopt(a){if(a&&a.answers&&(a.ver||0)>(L.ver||0)){L.answers=a.answers;L.cur=Math.min(a.cur||0,L.order.length-1);L.ver=a.ver;save();return true;}return false;}
 function plain(m){return String(m||'').replace(/^(REJOIN_CODE|WRONG_CODE):\s*/,'');}
 function removed(){exitFS();clearLocal();U.closeOverlays();render();U.alertBox('Your exam was reset','Your teacher removed this attempt. You can start again if your teacher tells you to.');}
@@ -102,11 +105,13 @@ document.addEventListener('keydown',function(e){if(!monitoring())return;var k=(e
 function startTimer(){clearInterval(timerId);var n=0;timerId=setInterval(function(){if(!L||L.phase!=='exam'&&L.phase!=='paused'){clearInterval(timerId);return;}
   var left=L.deadline-U.now();var t=document.getElementById('timer');if(t){t.textContent='⏱ '+U.fmtLeft(left);t.className='timer'+(left<5*60000?' low':'');}
   if(L.phase==='exam'){L.lastTick=U.now();if(++n%10===0)save();}   // remembers when the computer was last on
+  if(L.phase==='exam'){[10,5].forEach(function(mn){var k='w'+mn;if(L[k]==null)L[k]=left<mn*60000;if(!L[k]&&left<mn*60000&&left>0){L[k]=true;save();toast('⏰ '+mn+' minutes left. Check your answers.');}});}
   if(left<=0&&L.phase==='exam')finish('timeup');},500);}
 
 /* ---------- lifecycle ---------- */
 function lockLocal(reason){if(!L)return;L.phase='locked';L.kickReason=reason;save();clearInterval(timerId);U.closeOverlays();warnOpen=false;exitFS();render();}
-function finish(reason){if(!L||L.phase!=='exam')return;clearTimeout(typeT);L.phase='submitting';L.submitReason=reason;L.submitAt=U.now();save();clearInterval(timerId);U.closeOverlays();warnOpen=false;exitFS();render();sendSubmit();}
+function finish(reason){if(!L||L.phase!=='exam')return;
+  if(L.preview){L.phase='done';L.status=reason;clearInterval(timerId);U.closeOverlays();render();return;}clearTimeout(typeT);L.phase='submitting';L.submitReason=reason;L.submitAt=U.now();save();clearInterval(timerId);U.closeOverlays();warnOpen=false;exitFS();render();sendSubmit();}
 function sendSubmit(){var id=L.id;
   (function send(){U.api('submit',{id:id,answers:L.answers,cur:L.cur,ver:L.ver||0,reason:L.submitReason,at:L.submitAt||U.now()}).then(function(j){
       if(j.attempt.status==='kicked'){L.phase='locked';}else{L.phase='done';L.status=j.attempt.status;}save();render();},
@@ -149,6 +154,27 @@ function resumeHere(btn,msg,code){
     msg.textContent=e.network?'No internet connection. Your answers are safe. Try again when the internet is back.':(e.server||/^(REJOIN|WRONG)/.test(e.message))?plain(e.message):'Could not go full screen. Click again.';
   });
 }
+
+function toast(t){var b=h('div',{class:'toast',role:'status'},t);document.body.appendChild(b);setTimeout(function(){b.classList.add('out');},7000);setTimeout(function(){b.remove();},8000);}
+
+/* ---------- text size (remembered on this computer) ---------- */
+var FS=+(U.fetchStore('examTextSize')||0);function applyFS(){document.body.classList.remove('fs1','fs2','fs3');if(FS)document.body.classList.add('fs'+FS);}applyFS();
+function textSize(d){FS=Math.max(0,Math.min(3,FS+d));U.store('examTextSize',FS);applyFS();}
+
+/* ---------- glossary: the teacher's key terms, underlined; tap to see the meaning ---------- */
+var GRE=null,GMAP={};
+function glossaryRe(){if(GRE!==null||!E)return GRE;var g=(E.glossary||[]).filter(function(x){return x.t&&x.d;});GMAP={};
+  g.forEach(function(x){GMAP[x.t.toLowerCase()]=x.d;});
+  var terms=g.map(function(x){return x.t;}).sort(function(a,b){return b.length-a.length;}).map(function(t){return t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');});
+  GRE=terms.length?new RegExp('(^|[^\\p{L}\\p{N}])('+terms.join('|')+')(?=$|[^\\p{L}\\p{N}])','giu'):false;return GRE;}
+function gl(text){var re=glossaryRe();text=String(text||'');if(!re)return text;var out=[],last=0,m;re.lastIndex=0;
+  while((m=re.exec(text))){var st=m.index+m[1].length;out.push(text.slice(last,st));var term=m[2];
+    out.push(h('span',{class:'gterm',tabindex:'0',role:'button',title:'Tap to see the meaning',onclick:function(t){return function(e){e.stopPropagation();e.preventDefault();showTerm(e.currentTarget,t);};}(term)},term));last=st+term.length;}
+  out.push(text.slice(last));return out;}
+function showTerm(el,t){[].slice.call(document.querySelectorAll('.gpop')).forEach(function(x){x.remove();});var r=el.getBoundingClientRect();
+  var pop=h('div',{class:'gpop',dir:'auto'},h('b',null,t),h('div',null,GMAP[t.toLowerCase()]||''));document.body.appendChild(pop);
+  pop.style.left=Math.max(8,Math.min(innerWidth-pop.offsetWidth-8,r.left))+'px';pop.style.top=(r.bottom+6+pop.offsetHeight>innerHeight?r.top-pop.offsetHeight-6:r.bottom+6)+'px';
+  setTimeout(function(){document.addEventListener('pointerdown',function x(ev){if(!pop.contains(ev.target)){pop.remove();document.removeEventListener('pointerdown',x,true);}},true);},0);}
 
 /* ---------- calculator + formula sheet (inside the exam window, so using them is allowed) ---------- */
 var calcP=null,formP=null;
@@ -241,23 +267,28 @@ function zoom(src){U.openModal(function(b,c){b.className='modal zoombox';b.appen
   b.appendChild(h('div',{class:'row'},h('button',{class:'btn primary big',onclick:c},'Close')));});}
 function markChoice(btn,orig){
   [].slice.call(document.querySelectorAll('.choice')).forEach(function(b){b.classList.toggle('sel',+b.getAttribute('data-o')===orig);});
-  var d=document.querySelector('.dot.cur');if(d)d.classList.add('done');
+  var d=document.querySelector('.dot.cur');if(d)d.classList.toggle('done',orig>=0);
   var c=document.getElementById('anscount');if(c)c.textContent='Answered '+answered()+' / '+L.order.length;}
 function examScreen(){
   var n=L.order.length;if(L.cur>=n)L.cur=n-1;var q=qById(L.order[L.cur]);
   var wrap=h('div');
-  wrap.appendChild(h('div',{class:'examtop'},h('span',{class:'t',dir:'auto'},E.title),h('span',{class:'muted',dir:'auto'},L.name),h('span',{class:'spacer'}),
+  wrap.appendChild(h('div',{class:'examtop'},h('span',{class:'t',dir:'auto',title:E.title},E.title),h('span',{class:'muted',dir:'auto'},L.name),h('span',{class:'spacer'}),
     h('span',{id:'net',class:'netbadge'+NET[net][1]},NET[net][0]),
     E.calc!==false?h('button',{class:'toolbtn'+(calcP?' on':''),onclick:toggleCalc},'🖩 Calculator'):null,
     E.formulas&&E.formulas!=='none'?h('button',{class:'toolbtn'+(formP?' on':''),onclick:toggleForm},'📄 Formula sheet'):null,
+    h('span',{class:'fsbtns'},h('button',{class:'toolbtn',title:'Smaller text','aria-label':'Smaller text',onclick:function(){textSize(-1);}},'A−'),h('button',{class:'toolbtn',title:'Bigger text','aria-label':'Bigger text',onclick:function(){textSize(1);}},'A+')),
     h('span',{class:'muted',id:'anscount'},'Answered '+answered()+' / '+n),h('span',{id:'timer',class:'timer'+(L.deadline-U.now()<5*60000?' low':'')},'⏱ '+U.fmtLeft(L.deadline-U.now())),
     h('button',{class:'btn primary',onclick:submitModal},'Submit exam')));
   var m=h('div',{class:'exam-main'});
-  m.appendChild(h('div',{class:'qmeta'},'Question '+(L.cur+1)+' of '+n+' · '+q.points+' point'+(q.points==1?'':'s')));
-  if(q.text)m.appendChild(h('div',{class:'qtext',dir:'auto'},q.text));
+  if(L.preview)wrap.insertBefore(h('div',{class:'previewbar'},'👁 PREVIEW — this is what students see. Nothing is saved, the timer is only for show, and leaving the window is not checked.'),wrap.firstChild);
+  L.flags=L.flags||{};L.struck=L.struck||{};var flagged=!!L.flags[q.id];
+  m.appendChild(h('div',{class:'row qmeta'},h('span',null,'Question '+(L.cur+1)+' of '+n+' · '+q.points+' point'+(q.points==1?'':'s')),h('span',{class:'spacer'}),
+    h('button',{class:'flagbtn'+(flagged?' on':''),'aria-pressed':flagged?'true':'false',onclick:function(e){L.flags[q.id]=!L.flags[q.id];if(!L.flags[q.id])delete L.flags[q.id];save();
+      e.currentTarget.classList.toggle('on',!!L.flags[q.id]);e.currentTarget.textContent=L.flags[q.id]?'🚩 Marked for review':'⚑ Mark for review';var d=document.querySelector('.dot.cur');if(d)d.classList.toggle('flag',!!L.flags[q.id]);}},flagged?'🚩 Marked for review':'⚑ Mark for review')));
+  if(q.text)m.appendChild(h('div',{class:'qtext',dir:'auto'},gl(q.text)));
   if(q.image)m.appendChild(h('div',null,h('img',{class:'qimg zoomable',src:q.image,alt:'',style:'max-height:380px',title:'Click to enlarge',onclick:function(){zoom(q.image);}}),h('div',{class:'small muted'},'🔍 Click the picture to enlarge it')));
   if(q.type==='frq'){(q.parts||[]).forEach(function(p){var cur=(L.answers[q.id]||{})[p.id]||{};
-    var box=h('div',{class:'frqpart'},h('div',{class:'frqlabel',dir:'auto'},h('b',null,'('+p.label+')'),p.text,h('span',{class:'muted small'},'  · '+p.points+' pt'+(p.points==1?'':'s'))));
+    var box=h('div',{class:'frqpart'},h('div',{class:'frqlabel',dir:'auto'},h('b',null,'('+p.label+')'),gl(p.text),h('span',{class:'muted small'},'  · '+p.points+' pt'+(p.points==1?'':'s'))));
     if(p.mode==='textclado')box.appendChild(U.cladrawEditor&&p.cstyle!=='join'?U.cladrawEditor({data:cur.c,taxa:p.taxa,onChange:function(c){setPart(q,p,'c',c);}}):U.cladoEditor({data:cur.c,taxa:p.taxa,onChange:function(c){setPart(q,p,'c',c);}}));
     if(p.mode==='text'||p.mode==='both'||p.mode==='textclado')box.appendChild(h('textarea',{class:'sa',dir:'auto',maxlength:'4000',style:'min-height:120px',placeholder:'Type your answer to ('+p.label+') here…',value:cur.t||'',oninput:function(e){setPart(q,p,'t',e.target.value);}}));
     if(p.mode==='graph'||p.mode==='both')box.appendChild(U.graphEditor({data:cur.g,axes:p.axes,xLabel:p.xLabel,yLabel:p.yLabel,onChange:function(g){setPart(q,p,'g',g);}}));
@@ -266,17 +297,26 @@ function examScreen(){
   else if(q.type==='sa'){var ta=h('textarea',{class:'sa',dir:'auto',maxlength:'2000',placeholder:'Type your answer here…',value:L.answers[q.id]||'',oninput:function(e){setAnswer(q,e.target.value,true);}});m.appendChild(ta);setTimeout(function(){ta.focus();},30);}
   else{var ord=q.type==='mc'?(L.optOrder[q.id]||q.options.map(function(_,i){return i;})):[0,1];
     var allPics=q.type==='mc'&&q.options.every(function(o,i){return !String(o).trim()&&q.optImages&&q.optImages[i];}),cw=allPics?h('div',{class:'picgrid'}):m;if(allPics)m.appendChild(cw);
-    ord.forEach(function(orig,d){var im=q.optImages&&q.optImages[orig];cw.appendChild(h('button',{class:'choice'+(L.answers[q.id]===orig?' sel':''),'data-o':orig,onclick:function(e){setAnswer(q,orig);markChoice(e.currentTarget,orig);}},h('span',{class:'L'},U.letter(d)),
-      h('span',{class:'ctext',dir:'auto'},q.options[orig]?h('span',null,q.options[orig]):null,im?h('img',{class:'cimg',src:im,alt:'Choice '+U.letter(d)}):null)));});}
+    var st=L.struck[q.id]||{};
+    ord.forEach(function(orig,d){var im=q.optImages&&q.optImages[orig];
+      cw.appendChild(h('div',{class:'choicewrap'},h('button',{class:'choice'+(L.answers[q.id]===orig?' sel':'')+(st[orig]?' struck':''),'data-o':orig,onclick:function(e){
+          if(st[orig]){delete st[orig];e.currentTarget.classList.remove('struck');}setAnswer(q,orig);markChoice(e.currentTarget,orig);}},h('span',{class:'L'},U.letter(d)),
+        h('span',{class:'ctext',dir:'auto'},q.options[orig]?h('span',null,gl(q.options[orig])):null,im?h('img',{class:'cimg',src:im,alt:'Choice '+U.letter(d)}):null)),
+        h('button',{class:'strike'+(st[orig]?' on':''),title:st[orig]?'Undo cross-out':'Cross out this choice','aria-label':(st[orig]?'Undo cross-out of choice ':'Cross out choice ')+U.letter(d),onclick:function(e){
+          var c=e.currentTarget.previousSibling;if(st[orig])delete st[orig];else{st[orig]=true;if(L.answers[q.id]===orig){delete L.answers[q.id];L.ver=(L.ver||0)+1;dirty=true;scheduleSave(2000);c.classList.remove('sel');markChoice(null,-1);}}
+          L.struck[q.id]=st;save();c.classList.toggle('struck',!!st[orig]);e.currentTarget.classList.toggle('on',!!st[orig]);e.currentTarget.textContent=st[orig]?'↺':'✕';}},st[orig]?'↺':'✕')));});}
   function goTo(i){L.cur=i;L.ver=(L.ver||0)+1;dirty=true;save();clearTimeout(typeT);flush();render();}
   m.appendChild(h('div',{class:'navrow'},h('button',{class:'btn big',disabled:L.cur===0,onclick:function(){goTo(L.cur-1);}},'← Back'),h('span',{class:'spacer'}),
     L.cur<n-1?h('button',{class:'btn primary big',onclick:function(){goTo(L.cur+1);}},'Next →'):h('button',{class:'btn primary big',onclick:submitModal},'Finish & submit')));
-  m.appendChild(h('div',{class:'dots'},L.order.map(function(id,i){var done=has(L.answers[id]);return h('button',{class:'dot'+(done?' done':'')+(i===L.cur?' cur':''),onclick:function(){goTo(i);}},i+1);})));
+  m.appendChild(h('div',{class:'dots'},L.order.map(function(id,i){var done=has(L.answers[id]);return h('button',{class:'dot'+(done?' done':'')+(i===L.cur?' cur':'')+(L.flags[id]?' flag':''),title:L.flags[id]?'Marked for review':'',onclick:function(){goTo(i);}},i+1);})));
+  m.appendChild(h('div',{class:'small muted',style:'margin-top:8px'},'Green = answered · 🚩 red corner = marked for review'));
   wrap.appendChild(m);return wrap;
 }
 function submitModal(){var n=L.order.length,miss=[];L.order.forEach(function(id,i){if(!has(L.answers[id]))miss.push(i+1);});
   U.openModal(function(box,close){box.appendChild(h('h2',null,'Submit your exam?'));box.appendChild(h('p',null,'You answered '+(n-miss.length)+' of '+n+' questions.'));
     if(miss.length)box.appendChild(h('p',{style:'color:var(--bad);font-weight:600'},'Not answered: '+miss.join(', ')));
+    var fl=[];L.order.forEach(function(id,i){if(L.flags&&L.flags[id])fl.push(i+1);});
+    if(fl.length)box.appendChild(h('p',{style:'color:var(--warn);font-weight:600'},'🚩 Marked for review: '+fl.join(', ')));
     box.appendChild(h('p',{class:'muted'},'After you submit, you cannot change your answers.'));
     box.appendChild(h('div',{class:'row'},h('button',{class:'btn big',onclick:close},'Go back'),h('button',{class:'btn primary big',onclick:function(){close();finish('submitted');}},'Yes, submit')));});}
 function resumeScreen(){
@@ -302,10 +342,15 @@ function lockedScreen(){return h('div',{class:'endscreen fail'},h('div',{class:'
   h('p',null,'Your answers were sent to your teacher. Raise your hand and wait. Do not close this page.')));}
 function doneScreen(){return h('div',{class:'endscreen done'},h('div',{class:'box'},h('div',{class:'bigicon'},'✅'),h('h1',null,L.status==='timeup'?'Time is up':'Exam submitted'),
   h('p',null,'Thank you, '+L.name+'. Your answers were sent to your teacher.'),h('p',null,'You may raise your hand now.'),
-  h('button',{class:'btn',style:'margin-top:30px',onclick:function(){clearLocal();render();}},'Finish (next student)')));}
+  L.preview?h('button',{class:'btn',style:'margin-top:30px',onclick:function(){window.close();}},'Close preview'):h('button',{class:'btn',style:'margin-top:30px',onclick:function(){clearLocal();render();}},'Finish (next student)')));}
 
 /* ---------- boot ---------- */
-Promise.all([idbGet(),E?null:idbGet(EK)]).then(function(r){var D=r[0];if(!E&&r[1])E=r[1];if(D&&D.exam){if(!E)E=D.exam;delete D.exam;}
+if(PREVIEW){E=U.fetchStore('examPreview');
+  if(!E){U.app().innerHTML='';U.app().appendChild(h('div',{class:'start'},h('div',{class:'card'},h('h1',null,'Nothing to preview'),h('p',null,'Open the preview from the exam editor on the teacher page.'))));}
+  else{var po=E.questions.map(function(q){return q.id;});if(E.shuffleQ)po=shuffle(po);var oo={};E.questions.forEach(function(q){if(q.type==='mc'){var ix=q.options.map(function(_,i){return i;});oo[q.id]=E.shuffleO?shuffle(ix):ix;}});
+    L={preview:true,id:'preview',code:'PREVIEW',order:po,optOrder:oo,answers:{},cur:0,deadline:Date.now()+(+E.minutes||60)*60000,lastTick:Date.now(),warningsUsed:0,phase:'exam',name:'Teacher preview',flags:{},struck:{}};
+    render();startTimer();}}
+else Promise.all([idbGet(),E?null:idbGet(EK)]).then(function(r){var D=r[0];if(!E&&r[1])E=r[1];if(D&&D.exam){if(!E)E=D.exam;delete D.exam;}
   // use whichever copy on this computer is newer
   if(D&&(!L||(D.ver||0)>(L.ver||0)||((D.ver||0)===(L.ver||0)&&(D.savedAt||0)>(L.savedAt||0)))){L=D;if(L.offset)U.offset=L.offset;}
   if(L&&L.exam){E=E||L.exam;delete L.exam;}

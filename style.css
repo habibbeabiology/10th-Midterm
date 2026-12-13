@@ -211,3 +211,46 @@ tr.flagrow{background:var(--warn2)}
 
 .zoomable{cursor:zoom-in}
 .modal.zoombox{max-width:min(1200px,96vw);max-height:94vh}
+/* review flags, cross-out, text size, warnings, glossary, preview */
+.qmeta.row{align-items:center}
+.flagbtn{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:5px 12px;font-weight:600;font-size:14px;color:var(--muted)}
+.flagbtn.on{border-color:var(--bad);color:var(--bad);background:var(--bad2)}
+.dot.flag{position:relative}.dot.flag::after{content:'';position:absolute;top:-2px;right:-2px;border-style:solid;border-width:0 12px 12px 0;border-color:transparent var(--bad) transparent transparent;border-radius:0 6px 0 0}
+.choicewrap{display:flex;gap:8px;align-items:stretch}.choicewrap .choice{flex:1;margin:10px 0}
+.strike{flex:none;width:44px;margin:10px 0;border:1.5px solid var(--line);background:#fff;border-radius:10px;color:var(--muted);font-size:18px}
+.strike:hover{border-color:#9fb0c4}.strike.on{color:var(--acc);border-color:#a8d5c8}
+.choice.struck{opacity:.45}.choice.struck .ctext>span{text-decoration:line-through;text-decoration-thickness:2px}
+.picgrid .choicewrap .choice{margin:0;height:100%}.picgrid .strike{margin:0}
+.fsbtns{display:inline-flex;gap:4px}.fsbtns .toolbtn{padding:6px 10px}
+body.fs1 .qtext,body.fs1 .choice,body.fs1 .frqlabel,body.fs1 textarea.sa{font-size:21px}
+body.fs2 .qtext,body.fs2 .choice,body.fs2 .frqlabel,body.fs2 textarea.sa{font-size:24px}
+body.fs3 .qtext,body.fs3 .choice,body.fs3 .frqlabel,body.fs3 textarea.sa{font-size:28px}
+.toast{position:fixed;top:74px;left:50%;transform:translateX(-50%);z-index:70;background:var(--warn2);color:#5a3a00;border:2px solid #e7b45a;border-radius:12px;padding:12px 20px;font-weight:700;font-size:18px;box-shadow:0 10px 30px rgba(0,0,0,.18);transition:opacity .8s}
+.toast.out{opacity:0}
+.gterm{text-decoration:underline dotted 2px;text-underline-offset:4px;text-decoration-color:var(--acc);cursor:help}
+.gpop{position:fixed;z-index:80;max-width:340px;background:#fff;border:1px solid #b9c3d0;border-radius:10px;padding:10px 12px;box-shadow:0 12px 30px rgba(0,0,0,.2);font-size:16px}
+.gpop b{display:block;color:var(--acc);margin-bottom:2px}
+.previewbar{background:#3b2f7a;color:#fff;font-weight:700;padding:8px 18px;text-align:center}
+/* printed exam */
+@media print{
+ body.printing #printarea .pdoc{font:12pt/1.45 Georgia,'Times New Roman',serif;color:#000}
+ .pdoc h1{font-size:18pt;margin:0 0 6pt}.pmeta{margin:6pt 0 10pt}.pinstr{margin:4pt 0}
+ .pq{break-inside:avoid;margin:12pt 0;padding-top:6pt;border-top:1px solid #bbb}
+ .ptext{white-space:pre-wrap}.pimg{max-width:100%;max-height:9cm;display:block;margin:6pt 0}
+ .popts{margin:4pt 0 0 14pt}.popt{margin:3pt 0}.poptimg{max-height:4.5cm;max-width:9cm;display:block;margin:2pt 0 4pt}
+ .ppart{margin:8pt 0 0 10pt;break-inside:avoid}.pline{border-bottom:1px solid #999;height:22pt}
+ .pbox{border:1px solid #777;height:7cm;margin:6pt 0;padding:4pt;font-size:10pt}.pgraph{max-width:15cm;margin:6pt 0}
+ .pkey{break-before:page}.pkey div{margin:4pt 0}
+}
+/* question report + grade by question */
+.rbars{min-width:200px}.rbar{display:flex;align-items:center;gap:6px;font-size:13px;margin:2px 0}
+.rbar .rl{width:16px;font-weight:700}.rbar .rtrack{flex:1;height:10px;background:var(--bg);border-radius:5px;overflow:hidden}
+.rbar .rfill{display:block;height:100%;background:#9fb0c4}.rbar.ok .rfill{background:var(--ok)}.rbar.ok .rl{color:var(--ok)}.rbar .rn{width:26px;text-align:right;color:var(--muted)}
+.gans{white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;font-size:16px}
+.gcard .gview{max-width:620px}
+/* keep the exam top bar on one line on lab screens */
+.examtop{gap:12px}
+.examtop .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
+.examtop>.muted{white-space:nowrap}
+@media (max-width:1400px){.examtop .toolbtn{padding:6px 9px}.examtop #anscount{display:none}}
+@media (max-width:1100px){.examtop .t{max-width:200px}.examtop>.muted{display:none}.examtop{gap:8px;padding:10px 12px}}

@@ -22,17 +22,17 @@ function studentLink(){return location.href.replace(/[?#].*$/,'').replace(/teach
 function api(a,d){return U.api(a,Object.assign({pw:pw},d||{}));}
 function busy(btn,text){if(btn){btn.disabled=true;btn._t=btn.textContent;btn.textContent=text||'Saving…';}return function(){if(btn){btn.disabled=false;btn.textContent=btn._t;}};}
 function fail(e){if(/Wrong password|NO_PASSWORD/.test(e.message)){pw='';sessionStorage.removeItem('examPw');U.store('examPwSaved',null);view='login';render();}U.alertBox('Something went wrong',e.message);}
-function go(v){view=v;clearInterval(resTimer);render();}
+var navN=0;function go(v){navN++;view=v;clearInterval(resTimer);render();}
 function render(){var y=window.scrollY;var a=U.app();a.innerHTML='';a.className='builder';
   if(view!=='login')a.appendChild(topbar());
-  a.appendChild(view==='login'?loginView():view==='exams'?examsView():view==='edit'?editView():view==='classes'?classesView():resultsView());
+  a.appendChild(view==='login'?loginView():view==='exams'?examsView():view==='edit'?editView():view==='classes'?classesView():view==='grade'?gradeView():resultsView());
   if(view===render._last)window.scrollTo(0,y);render._last=view;}
 function topbar(){return h('div',{class:'topbar'},h('span',{class:'brand'},'Online Exams · Teacher'),
   h('div',{class:'tabs'},h('button',{class:'tab'+(view==='exams'?' on':''),onclick:function(){leaveEdit(function(){loadExams();});}},'My exams'),
-    h('button',{class:'tab'+(view==='classes'?' on':''),onclick:function(){leaveEdit(function(){loadRoster().then(function(){go('classes');},fail);});}},'My classes')),
+    h('button',{class:'tab'+(view==='classes'?' on':''),onclick:function(){leaveEdit(function(){var n=navN;loadRoster().then(function(){if(navN===n||view==='classes')go('classes');},fail);});}},'My classes')),
   h('span',{class:'spacer'}),h('button',{class:'btn small',onclick:function(){pw='';sessionStorage.removeItem('examPw');U.store('examPwSaved',null);go('login');}},'Log out'));}
 function leaveEdit(next){if(view==='edit'&&dirty){U.openModal(function(b,c){b.appendChild(h('h2',null,'Leave without saving?'));b.appendChild(h('p',null,'Your changes to this exam are not saved.'));
-  b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Stay'),h('button',{class:'btn dangerfill',onclick:function(){c();dirty=false;next();}},'Leave')));});}else next();}
+  b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Stay'),h('button',{class:'btn dangerfill',onclick:function(){c();dropDraft(exam);dirty=false;next();}},'Leave')));});}else next();}
 window.addEventListener('beforeunload',function(e){if(view==='edit'&&dirty){e.preventDefault();e.returnValue='';}});
 
 /* ================= login ================= */
@@ -70,7 +70,8 @@ function setupPw(u){U.openModal(function(box,close){
 /* ================= exam list ================= */
 function loadRoster(){return api('rosterList').then(function(j){roster=j.students||[];return roster;});}
 function classList(){var o={};roster.forEach(function(st){o[st.cls]=1;});return Object.keys(o).sort();}
-function loadExams(){Promise.all([api('listExams'),loadRoster()]).then(function(r){exams=r[0].exams.sort(function(a,b){return b.updated-a.updated;});go('exams');},fail);}
+function loadExams(){var n=navN;Promise.all([api('listExams'),loadRoster()]).then(function(r){exams=r[0].exams.sort(function(a,b){return b.updated-a.updated;});
+  if(navN===n||view==='exams')go('exams');},fail);}   // don't pull the teacher back if they already went somewhere else
 function examsView(){
   var w=h('div',{class:'wrap'});
   var link=studentLink();
@@ -78,7 +79,7 @@ function examsView(){
     h('div',{class:'linkbox'},h('code',null,link),h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(link).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'))));
   w.appendChild(h('div',{class:'row',style:'margin:24px 0 12px'},h('h2',{style:'margin:0'},'My exams'),h('span',{class:'spacer'}),
     h('button',{class:'btn',onclick:importExam},'Import questions file'),
-    h('button',{class:'btn primary',onclick:function(){exam=newExam();dirty=false;go('edit');}},'+ New exam')));
+    h('button',{class:'btn primary',onclick:function(){openEditor(newExam());}},'+ New exam')));
   if(!exams.length)w.appendChild(h('div',{class:'card empty'},'No exams yet. Click “+ New exam” to make your first one.'));
   exams.forEach(function(x){
     w.appendChild(h('section',{class:'card'},h('div',{class:'examrow'},
@@ -87,7 +88,11 @@ function examsView(){
       openToggle(x,function(){render();}),
       h('div',{class:'row'},
         h('button',{class:'btn primary',onclick:function(e){openResults(x.code,e.target);}},'Results'),
-        h('button',{class:'btn',onclick:function(e){var d=busy(e.target,'Loading…');api('getExamFull',{code:x.code}).then(function(j){d();exam=j.exam;dirty=false;go('edit');},function(er){d();fail(er);});}},'Edit'),
+        h('button',{class:'btn',onclick:function(e){var d=busy(e.target,'Loading…');api('getExamFull',{code:x.code}).then(function(j){d();openEditor(j.exam);},function(er){d();fail(er);});}},'Edit'),
+        h('button',{class:'btn',title:'See the exam as students see it',onclick:function(e){withFull(x,e.target,function(ex){preview(ex);});}},'👁 Preview'),
+        h('button',{class:'btn',title:'Print a paper copy (with or without the answer key)',onclick:function(e){withFull(x,e.target,printExam);}},'🖨 Print'),
+        h('button',{class:'btn',title:'Save this exam as a file (backup, or import it again later)',onclick:function(e){withFull(x,e.target,function(ex){var c=JSON.parse(JSON.stringify(ex));delete c.code;
+          U.download(U.safeName(ex.title)+' - exam file.json',JSON.stringify({format:'exam-import-v1',exam:c}),'application/json');});}},'⤓ Export'),
         h('button',{class:'btn',title:'Make a copy with a new code',onclick:function(e){var d=busy(e.target,'Copying…');api('getExamFull',{code:x.code}).then(function(j){var c=j.exam;delete c.code;c.title=c.title+' (copy)';return api('saveExam',{exam:c});}).then(function(){d();loadExams();},function(er){d();fail(er);});}},'Copy'),
         h('button',{class:'icon-btn del',title:'Delete exam',onclick:function(){delExam(x);}},'✕')))));
   });
@@ -124,7 +129,31 @@ function newQ(type){var q={id:U.uid(),type:type,text:'',image:'',points:type==='
   if(type==='frq'){q.parts=[newPart(0),newPart(1)];q.points=2;}return q;}
 function frqTotal(q){return(q.parts||[]).reduce(function(s,p){return s+(+p.points||0);},0);}
 function relabel(q){(q.parts||[]).forEach(function(p,i){p.label=String.fromCharCode(97+i);});q.points=frqTotal(q);}
-function ch(){dirty=true;}
+/* ---------- editor autosave: unsaved changes are kept on this computer until you save ---------- */
+var draftT=null;
+function draftKey(x){return 'examDraft_'+((x&&x.code)||'new');}
+function ch(){dirty=true;clearTimeout(draftT);draftT=setTimeout(function(){if(view!=='edit'||!dirty)return;
+  var ok=U.store(draftKey(exam),{at:Date.now(),exam:exam});var n=document.getElementById('draftnote');if(n)n.textContent=ok?'Unsaved changes kept on this computer · '+U.clock(Date.now()):'Not saved yet — press Save exam';},800);}
+function dropDraft(x){U.store(draftKey(x),null);}
+/* open the editor, offering to bring back unsaved changes from last time */
+function openEditor(x){var d=U.fetchStore(draftKey(x));exam=x;dirty=false;
+  if(d&&d.exam&&JSON.stringify(d.exam)!==JSON.stringify(x)){U.openModal(function(b,c){b.appendChild(h('h2',null,'Restore unsaved changes?'));
+    b.appendChild(h('p',null,'You were editing “'+(d.exam.title||'this exam')+'” on this computer and did not save. Last change: '+new Date(d.at).toLocaleString()+'.'));
+    b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:function(){dropDraft(x);c();go('edit');}},'No, discard them'),h('button',{class:'btn primary',onclick:function(){exam=d.exam;dirty=true;c();go('edit');}},'Yes, restore')));});}
+  else{if(d)dropDraft(x);go('edit');}}
+function withFull(x,btn,fn){var d=busy(btn,'Loading…');api('getExamFull',{code:x.code}).then(function(j){d();fn(j.exam);},function(er){d();fail(er);});}
+/* ---------- preview: open the student page with this exam, without saving anything ---------- */
+function studentCopy(x){var c=JSON.parse(JSON.stringify(x));c.code=c.code||'PREVIEW';
+  c.questions.forEach(function(q){delete q.correct;delete q.rubric;(q.parts||[]).forEach(function(p){delete p.rubric;});});
+  c.glossary=(c.glossary||[]).filter(function(g){return g.t&&g.d;});return c;}
+function preview(x){if(!x.questions||!x.questions.length){U.alertBox('Nothing to preview','Add some questions first.');return;}
+  if(!U.store('examPreview',studentCopy(x))){U.alertBox('Preview is too big','This exam has too many large pictures to preview on this computer.');return;}
+  var w=window.open(studentLink()+'index.html#preview','_blank');if(!w)U.alertBox('Allow pop-ups','Your browser blocked the preview window. Allow pop-ups for this site and try again.');}
+function glossaryBox(){var text=(exam.glossary||[]).map(function(g){return g.t+' = '+g.d;}).join('\n');
+  return h('details',{class:'setbox',open:!!(exam.glossary&&exam.glossary.length)||null},h('summary',{style:'cursor:pointer;font-weight:600'},'Glossary for students (optional)'+(exam.glossary&&exam.glossary.length?' · '+exam.glossary.length+' terms':'')),
+    h('p',{class:'small muted'},'One term per line: term = short meaning (you can write the meaning in Arabic). These words are underlined in the questions; students tap them to see the meaning. Avoid explaining answers.'),
+    h('textarea',{dir:'auto',style:'min-height:110px',value:text,placeholder:'allele = one version of a gene\nfrequency = how often something happens (تكرار)\nhomozygous = two identical alleles',
+      oninput:function(e){exam.glossary=e.target.value.split('\n').map(function(l){var i=l.indexOf('=');return i>0?{t:l.slice(0,i).trim(),d:l.slice(i+1).trim()}:null;}).filter(function(g){return g&&g.t&&g.d;}).slice(0,150);ch();}}));}
 function editView(){
   var w=h('div',{class:'wrap'});
   var warnSel=h('select',{onchange:function(e){exam.warnings=+e.target.value;ch();}},h('option',{value:'0'},'0 — leaving once ends the exam (strict)'),h('option',{value:'1'},'1 warning, then kicked out'),h('option',{value:'2'},'2 warnings, then kicked out'),h('option',{value:'3'},'3 warnings, then kicked out'));
@@ -137,7 +166,7 @@ function editView(){
       h('div',null,h('label',{class:'check'},h('input',{type:'checkbox',checked:exam.shuffleQ,onchange:function(e){exam.shuffleQ=e.target.checked;ch();}}),'Shuffle question order for each student'),
         h('label',{class:'check'},h('input',{type:'checkbox',checked:exam.shuffleO,onchange:function(e){exam.shuffleO=e.target.checked;ch();}}),'Shuffle answer choices'))),
     field('Instructions for students (optional)',h('textarea',{dir:'auto',value:exam.instructions,placeholder:'e.g. Answer all questions. Show your work for calculations.',oninput:function(e){exam.instructions=e.target.value;ch();}})),
-    accessBox(),toolsBox()));
+    accessBox(),toolsBox(),glossaryBox()));
   var total=exam.questions.reduce(function(s,q){return s+(+q.points||0);},0);
   w.appendChild(h('div',{class:'row',style:'margin:24px 0 12px'},h('h2',{style:'margin:0'},'Questions'),
     h('span',{class:'muted'},exam.questions.length+' question'+(exam.questions.length===1?'':'s')+' · '+total+' points'),h('span',{class:'spacer'}),h('button',{class:'btn',onclick:pasteModal},'Paste many questions')));
@@ -146,7 +175,8 @@ function editView(){
   w.appendChild(h('div',{class:'addbar'},h('span',{class:'muted',style:'align-self:center'},'Add a question:'),
     h('button',{class:'btn',onclick:function(){add('mc');}},'+ Multiple choice'),h('button',{class:'btn',onclick:function(){add('tf');}},'+ True / False'),h('button',{class:'btn',onclick:function(){add('sa');}},'+ Short answer'),h('button',{class:'btn',onclick:function(){add('frq');}},'+ Free response (FRQ)')));
   w.appendChild(h('div',{class:'actionbar'},h('button',{class:'btn',onclick:function(){leaveEdit(loadExams);}},'← Back to my exams'),h('span',{class:'spacer'}),
-    h('span',{class:'small muted'},exam.code?'Changes apply as soon as you save.':''),h('button',{class:'btn primary big',onclick:saveExam},'Save exam')));
+    h('span',{id:'draftnote',class:'small muted'},dirty?'Unsaved changes are kept on this computer':(exam.code?'Changes apply as soon as you save.':'')),
+    h('button',{class:'btn big',onclick:function(){preview(exam);}},'👁 Preview as student'),h('button',{class:'btn primary big',onclick:saveExam},'Save exam')));
   return w;
 }
 function accessBox(){
@@ -280,7 +310,8 @@ function saveExam(e){
   exam.title=exam.title.trim();
   var done=busy(e&&e.target);
   var wasNew=!exam.code;
-  api('saveExam',{exam:exam}).then(function(j){done();exam.code=j.code;dirty=false;render();
+  var before=draftKey(exam);
+  api('saveExam',{exam:exam}).then(function(j){done();U.store(before,null);exam.code=j.code;dropDraft(exam);dirty=false;render();
     U.openModal(function(b,c){b.appendChild(h('h2',null,'✓ Exam saved'));
       b.appendChild(h('p',null,'Exam code: ',h('span',{class:'code'},j.code)));
       b.appendChild(h('p',null,wasNew?'The exam is CLOSED for now. On exam day, open it from “My exams”, write the code on the board, and students type it at the student link.':'Your changes are saved.'));
@@ -335,6 +366,32 @@ function loadTest(){U.openModal(function(box,close){
   }
 },{wide:true});}
 
+/* ================= print ================= */
+function printExam(ex){U.openModal(function(b,c){var key=h('input',{type:'checkbox'});
+  b.appendChild(h('h2',null,'Print “'+ex.title+'”'));b.appendChild(h('p',null,'A paper copy for a power cut or for students who need paper. Graph parts get printed grid paper; cladogram parts get an empty box with the organisms.'));
+  b.appendChild(h('label',{class:'check'},key,'Add the answer key and rubrics at the end (for you only)'));
+  b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Cancel'),h('button',{class:'btn primary',onclick:function(){c();doPrint(ex,key.checked);}},'Print')));});}
+function doPrint(ex,withKey){
+  var pa=document.getElementById('printarea');if(!pa){pa=h('div',{id:'printarea'});document.body.appendChild(pa);}pa.innerHTML='';
+  var lines=function(n){var d=h('div',{class:'plines'});for(var i=0;i<n;i++)d.appendChild(h('div',{class:'pline'}));return d;};
+  var doc=h('div',{class:'pdoc'},h('h1',null,ex.title),h('div',{class:'pmeta'},'Name: ____________________________   Class: ________   Date: ____________'),
+    ex.instructions?h('p',{class:'pinstr'},ex.instructions):null,h('p',{class:'pinstr'},ex.questions.length+' questions · '+ex.questions.reduce(function(t,q){return t+(+q.points||0);},0)+' points · '+ex.minutes+' minutes'));
+  ex.questions.forEach(function(q,i){var box=h('div',{class:'pq'},h('div',null,h('b',null,(i+1)+'. '),h('span',{class:'ptext'},q.text||'')),q.image?h('img',{src:q.image,class:'pimg'}):null);
+    if(q.type==='mc'||q.type==='tf')box.appendChild(h('div',{class:'popts'},q.options.map(function(o,j){var im=q.optImages&&q.optImages[j];return h('div',{class:'popt'},h('b',null,'('+letter(j)+') '),o?h('span',{class:'ptext'},o):null,im?h('img',{src:im,class:'poptimg'}):null);})));
+    if(q.type==='sa')box.appendChild(lines(5));
+    if(q.type==='frq')(q.parts||[]).forEach(function(p){var pd=h('div',{class:'ppart'},h('div',null,h('b',null,'('+p.label+') '),h('span',{class:'ptext'},p.text),' ('+p.points+' pt)'));
+      if(p.mode==='clado'||p.mode==='textclado')pd.appendChild(h('div',{class:'pbox'},(p.taxa&&p.taxa.length)?'Organisms: '+p.taxa.join(' · '):''));
+      if(p.mode==='graph'||p.mode==='both')pd.appendChild(h('div',{class:'pgraph'},U.graphView({items:[]},{axes:p.axes!==false,xLabel:p.xLabel,yLabel:p.yLabel})));
+      if(p.mode==='text'||p.mode==='both'||p.mode==='textclado')pd.appendChild(lines(6));
+      box.appendChild(pd);});
+    doc.appendChild(box);});
+  if(withKey){var k=h('div',{class:'pkey'},h('h1',null,'Answer key — '+ex.title));
+    ex.questions.forEach(function(q,i){if(q.type==='mc'||q.type==='tf')k.appendChild(h('div',null,h('b',null,(i+1)+'. '),q.correct!=null?letter(q.correct)+(q.options[q.correct]?' — '+q.options[q.correct]:''):'(not set)'));
+      if(q.type==='sa')k.appendChild(h('div',null,h('b',null,(i+1)+'. '),h('span',{class:'ptext'},q.rubric||'(no rubric)')));
+      if(q.type==='frq')(q.parts||[]).forEach(function(p){k.appendChild(h('div',null,h('b',null,(i+1)+'('+p.label+') '),h('span',{class:'ptext'},p.rubric||'(no rubric)')));});});
+    doc.appendChild(k);}
+  pa.appendChild(doc);document.body.classList.add('printing');setTimeout(function(){window.print();document.body.classList.remove('printing');},300);}
+
 /* ================= classes (roster) ================= */
 function classesView(){
   var w=h('div',{class:'wrap'}),cl=classList();
@@ -345,8 +402,10 @@ function classesView(){
     var del=h('button',{class:'btn small danger',onclick:function(){if(!del._a){del._a=1;del.textContent='Click again to delete '+c;del.className='btn small dangerfill';return;}api('rosterDeleteClass',{cls:c}).then(function(j){roster=j.students;render();},fail);}},'Delete class');
     w.appendChild(h('section',{class:'card'},h('div',{class:'row'},h('h3',{style:'margin:0',dir:'auto'},c),h('span',{class:'muted small'},sts.length+' students'),h('span',{class:'spacer'}),
         h('button',{class:'btn small',onclick:function(){editClass(c);}},'Edit list'),h('button',{class:'btn small primary',onclick:function(){printCards(c,sts);}},'Print PIN cards'),del),
-      h('div',{style:'overflow:auto;margin-top:10px'},h('table',null,h('thead',null,h('tr',null,h('th',null,'Student'),h('th',null,'PIN'),h('th',null,''))),
+      h('div',{style:'overflow:auto;margin-top:10px'},h('table',null,h('thead',null,h('tr',null,h('th',null,'Student'),h('th',null,'PIN'),h('th',{title:'Added to this student’s time in every exam (accommodations)'},'Extra time'),h('th',null,''))),
         h('tbody',null,sts.map(function(st){return h('tr',null,h('td',{dir:'auto'},st.name),h('td',null,h('span',{class:'code',style:'font-size:16px'},st.pin)),
+          h('td',null,h('span',{class:'row',style:'gap:4px'},h('input',{type:'number',min:'0',max:'240',value:String(st.extra||0),style:'width:76px',onchange:function(e){var v=e.target;
+            api('rosterSetExtra',{id:st.id,minutes:+v.value||0}).then(function(j){roster=j.students;v.style.borderColor='var(--ok)';},fail);}}),h('span',{class:'small muted'},'min'))),
           h('td',{style:'text-align:right'},h('button',{class:'btn small',title:'Give this student a new PIN (for example if a classmate saw it)',onclick:function(e){var d=busy(e.target,'…');api('rosterNewPin',{id:st.id}).then(function(j){d();roster=j.students;render();},function(er){d();fail(er);});}},'New PIN')));}))))));});
   return w;
 }
@@ -406,7 +465,9 @@ function resultsView(){
     h('div',{class:'stats'},h('div',{class:'stat'},h('b',null,list.length),'students'),h('div',{class:'stat'},h('b',null,c.taking),'taking now'),h('div',{class:'stat'},h('b',null,c.done),'finished'),h('div',{class:'stat',style:c.kicked?'background:var(--bad2);color:var(--bad)':''},h('b',null,c.kicked),'kicked out')),
     h('div',{class:'row'},h('span',{class:'small muted'},'Updates by itself every few seconds.'),h('span',{id:'savingbadge',class:'netbadge'},savingN?'Saving…':'All changes saved ✓'),h('span',{class:'spacer'}),
       h('button',{class:'btn',onclick:function(e){var d=busy(e.target,'Refreshing…');var p=refresh(true);if(p)p.then(d,d);else d();}},'Refresh now'),
-      h('button',{class:'btn',disabled:!list.length,onclick:exportCSV},'Download grades (CSV)')),
+      h('button',{class:'btn',disabled:!list.length,onclick:exportCSV},'Download grades (CSV)'),
+      h('button',{class:'btn',disabled:!list.length,onclick:function(e){withAll(e.target,report);}},'📊 Question report'),
+      hasWritten(ex)?h('button',{class:'btn',disabled:!list.length,onclick:function(e){withAll(e.target,function(){gradeKey=gradeKey||(partsOf(res.exam)[0]||{}).key;go('grade');});}},'✍ Grade by question'):null),
     hasWritten(ex)?h('div',{class:'row',style:'margin-top:10px;padding-top:10px;border-top:1px solid var(--line)'},h('b',{class:'small'},'Grade written answers with Claude:'),
       h('button',{class:'btn',disabled:!list.length,onclick:exportFRQ},'1 · Download FRQ answers'),h('span',{class:'small muted'},'→ upload the file to Claude →'),
       h('button',{class:'btn',onclick:importFRQ},'2 · Import FRQ points')):null));
@@ -461,6 +522,8 @@ function detail(a){
     var extra=h('input',{type:'number',min:'0',max:'120',value:a.deadline<U.now()+60000?'10':'0',style:'width:80px'});
     acts.appendChild(h('span',{class:'row',style:'gap:6px'},h('button',{class:'btn primary small',onclick:function(e){update(a,{unlock:true,extraMinutes:+extra.value||0},e.target);}},'Let student continue'),'+',extra,h('span',{class:'small'},'extra min')));
   }
+  if(a.status==='in_progress'||a.status==='unlocked'){var more=h('input',{type:'number',min:'1',max:'120',value:'10',style:'width:72px'});
+    acts.appendChild(h('span',{class:'row',style:'gap:6px'},h('button',{class:'btn small',onclick:function(e){update(a,{addMinutes:+more.value||10},e.target);}},'⏱ Give extra time'),'+',more,h('span',{class:'small'},'min')));}
   if(a.status==='kicked')acts.appendChild(h('label',{class:'check'},h('input',{type:'checkbox',checked:!!a.forgiven,onchange:function(e){update(a,{forgiven:e.target.checked});}}),'Forgive — grade normally'));
   var rm=h('button',{class:'btn small danger',onclick:function(){if(!rm._armed){rm._armed=true;rm.textContent='Click again: delete this attempt';rm.className='btn small dangerfill';return;}update(a,{remove:true},rm);}},'Delete attempt (allow a fresh start)');
   acts.appendChild(h('span',{class:'spacer'}));acts.appendChild(rm);d.appendChild(acts);
@@ -484,6 +547,70 @@ function detail(a){
     d.appendChild(row);});
   return d;
 }
+/* ================= after the exam: question report, grade by question ================= */
+/* make sure every student's full answers are loaded (one request) */
+function withAll(btn,fn){var d=busy(btn,'Loading…');api('results',{code:res.exam.code}).then(function(j){d();res.exam=j.exam||res.exam;res.full=res.full||{};
+  j.attempts.forEach(function(a){res.full[a.id]=a;});res.attempts=j.attempts;lastSig='';fn();},function(e){d();fail(e);});}
+function report(){
+  var ex=res.exam,all=res.attempts.map(fullOf).filter(Boolean),done=all.filter(function(a){return a.status!=='in_progress'&&a.status!=='unlocked';}),use=done.length?done:all,n=use.length,rows=[];
+  ex.questions.forEach(function(q,i){
+    if(q.type==='mc'||q.type==='tf'){var cnt=q.options.map(function(){return 0;}),blank=0;use.forEach(function(a){var v=a.answers[q.id];if(v==null)blank++;else if(cnt[v]!=null)cnt[v]++;});
+      var right=q.correct!=null?cnt[q.correct]:0,wrong=-1;cnt.forEach(function(c,j){if(j!==q.correct&&c>0&&(wrong<0||c>cnt[wrong]))wrong=j;});
+      rows.push({n:i+1,label:'Q'+(i+1),text:q.text,kind:'choice',q:q,cnt:cnt,blank:blank,pct:n?right/n*100:0,wrong:wrong});}
+    else partsOf(ex).filter(function(x){return x.q===q;}).forEach(function(x){var got=0,graded=0,sum=0;use.forEach(function(a){var v=a.sa[x.key];if(v!=null){graded++;sum+=+v;}});
+      rows.push({n:i+1,label:x.label,text:x.text||q.text,kind:'written',max:x.points,graded:graded,avg:graded?sum/graded:null,pct:graded&&x.points?sum/graded/x.points*100:null});});});
+  U.openModal(function(b,c){
+    b.appendChild(h('h2',null,'Question report — '+ex.title));
+    b.appendChild(h('p',{class:'small muted',style:'margin-top:0'},'Based on '+n+' student'+(n===1?'':'s')+(done.length?' who finished':'')+'. Red = fewer than half answered correctly: worth reteaching.'));
+    var hard=rows.filter(function(r){return r.pct!=null&&r.pct<50;}).sort(function(a,b){return a.pct-b.pct;});
+    if(hard.length)b.appendChild(h('div',{class:'setbox',style:'background:var(--bad2)'},h('b',null,'Hardest: '),hard.slice(0,8).map(function(r){return r.label+' ('+Math.round(r.pct)+'%)';}).join(' · ')));
+    var tb=h('tbody');
+    rows.forEach(function(r){var pc=r.pct==null?'—':Math.round(r.pct)+'%';
+      var detail=r.kind==='choice'?h('div',{class:'rbars'},r.cnt.map(function(cn,j){var w=n?cn/n*100:0;return h('div',{class:'rbar'+(j===r.q.correct?' ok':'')},h('span',{class:'rl'},letter(j)),h('span',{class:'rtrack'},h('span',{class:'rfill',style:'width:'+w+'%'})),h('span',{class:'rn'},cn));}),
+          r.blank?h('div',{class:'small muted'},'No answer: '+r.blank):null)
+        :h('div',{class:'small'},r.graded?('Average '+(Math.round(r.avg*10)/10)+' / '+r.max+' ('+r.graded+' graded)'):'Not graded yet');
+      tb.appendChild(h('tr',null,h('td',null,h('b',null,r.label)),h('td',{class:'small',dir:'auto',style:'max-width:300px'},String(r.text||'').slice(0,140)+(String(r.text||'').length>140?'…':'')),
+        h('td',{class:r.pct!=null&&r.pct<50?'wrong':'',style:'font-size:18px;font-weight:800'},pc),h('td',null,detail),
+        h('td',{class:'small'},r.kind==='choice'&&r.wrong>=0?'Most chosen wrong answer: '+letter(r.wrong)+' ('+r.cnt[r.wrong]+')':'')));});
+    b.appendChild(h('div',{style:'max-height:60vh;overflow:auto'},h('table',null,h('thead',null,h('tr',null,['','Question','Correct','Answers','Note'].map(function(x){return h('th',null,x);}))),tb)));
+    b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:function(){var csv=[['Question','Percent correct or average','Correct answer','Most chosen wrong answer','Students']].concat(rows.map(function(r){
+        return[r.label,r.pct==null?'':Math.round(r.pct)+'%',r.kind==='choice'&&r.q.correct!=null?letter(r.q.correct):'',r.kind==='choice'&&r.wrong>=0?letter(r.wrong):'',n];}));
+      U.download(U.safeName(ex.title)+' - question report.csv','\ufeff'+csv.map(function(x){return x.map(function(v){v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}).join(',');}).join('\r\n'),'text/csv');}},'Download report (CSV)'),
+      h('button',{class:'btn primary',onclick:c},'Close')));
+  },{wide:true});}
+var gradeKey=null,gradeOnlyEmpty=false;
+function gradeView(){
+  var ex=res.exam,ps=partsOf(ex),x=ps.filter(function(p){return p.key===gradeKey;})[0]||ps[0];if(!x){go('results');return h('div');}
+  gradeKey=x.key;var idx=ps.indexOf(x),w=h('div',{class:'wrap',style:'max-width:1100px'});
+  var sel=h('select',{style:'width:auto;max-width:100%',onchange:function(e){gradeKey=e.target.value;render();window.scrollTo(0,0);}},ps.map(function(p){return h('option',{value:p.key},p.label+' — '+String(p.text||'').slice(0,70));}));sel.value=x.key;
+  var list=res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);});
+  var graded=list.filter(function(a){var f=fullOf(a);return f&&f.sa[x.key]!=null;}).length;
+  w.appendChild(h('section',{class:'card'},h('div',{class:'row'},h('button',{class:'btn',onclick:function(){go('results');resTimer=setInterval(refresh,6000);}},'← Back to results'),h('span',{class:'spacer'}),
+      h('button',{class:'btn',disabled:idx<=0,onclick:function(){gradeKey=ps[idx-1].key;render();window.scrollTo(0,0);}},'← Previous part'),sel,
+      h('button',{class:'btn',disabled:idx>=ps.length-1,onclick:function(){gradeKey=ps[idx+1].key;render();window.scrollTo(0,0);}},'Next part →')),
+    h('h2',{style:'margin:14px 0 4px'},x.label+' · '+x.points+' point'+(x.points==1?'':'s')),x.q.text&&x.p?h('p',{class:'small muted',dir:'auto',style:'white-space:pre-wrap;margin:0 0 6px'},x.q.text):null,
+    h('p',{dir:'auto',style:'white-space:pre-wrap;font-weight:600'},x.text),
+    x.rubric?h('details',{class:'rubric',open:true},h('summary',null,'Rubric'),h('div',{dir:'auto',style:'white-space:pre-wrap;font-size:14px;margin-top:6px'},x.rubric)):null,
+    h('div',{class:'row',style:'margin-top:10px'},h('span',{id:'savingbadge',class:'netbadge'},savingN?'Saving…':'All changes saved ✓'),h('span',{class:'small muted'},graded+' of '+list.length+' graded'),h('span',{class:'spacer'}),
+      h('label',{class:'check'},h('input',{type:'checkbox',checked:gradeOnlyEmpty,onchange:function(e){gradeOnlyEmpty=e.target.checked;render();}}),'Show only students not graded yet'))));
+  list.forEach(function(s,i){var a=fullOf(s);if(!a)return;if(gradeOnlyEmpty&&a.sa[x.key]!=null)return;
+    var ans=a.answers[x.q.id],r=x.q.type==='sa'?{t:ans}:((ans&&typeof ans==='object'?ans[x.p.id]:null)||{}),card=h('section',{class:'card gcard'});
+    card.appendChild(h('div',{class:'row'},h('b',{dir:'auto'},a.name),h('span',{class:'small muted'},a.cls||''),a.status==='kicked'&&!a.forgiven?h('span',{class:'badge bad'},'Left window — FAIL'):null));
+    var any=false;
+    if(r.t&&String(r.t).trim()){any=true;card.appendChild(h('div',{dir:'auto',class:'gans'},String(r.t)));}
+    if(r.g&&r.g.items&&r.g.items.length){any=true;card.appendChild(U.graphView(r.g,{axes:x.p&&x.p.axes!==false,xLabel:x.p&&x.p.xLabel,yLabel:x.p&&x.p.yLabel}));}
+    if(U.cladoHas(r.c)){any=true;card.appendChild(U.anyCladoView(r.c));}
+    if(!any)card.appendChild(h('div',{class:'muted'},'— no answer —'));
+    var nb=noteBox(a,x.key,x.points);if(nb)card.appendChild(nb);
+    var inp=h('input',{type:'number',min:'0',max:String(x.points),step:'0.5',style:'width:90px;font-size:18px',value:a.sa[x.key]!=null?a.sa[x.key]:'',
+      onchange:function(e){var o={};o[x.key]=e.target.value===''?null:e.target.value;update(s,{sa:o});},
+      onkeydown:function(e){if(e.key==='Enter'){e.preventDefault();e.target.blur();var nx=document.querySelectorAll('.gcard input[type=number]')[i+1];if(nx){nx.focus();nx.scrollIntoView({block:'center'});}}}});
+    card.appendChild(h('label',{class:'row',style:'gap:8px;margin-top:8px'},h('b',null,'Points:'),inp,'/ '+x.points,
+      a.notes&&a.notes[x.key]&&a.notes[x.key].p!=null&&a.sa[x.key]==null?h('button',{class:'btn small',onclick:function(){var o={};o[x.key]=a.notes[x.key].p;update(s,{sa:o});}},'Use suggestion ('+a.notes[x.key].p+')'):null,
+      h('span',{class:'small muted'},'Enter = next student')));
+    w.appendChild(card);});
+  return w;}
+
 /* ================= FRQ grading with Claude ================= */
 function hasWritten(ex){return ex.questions.some(function(q){return q.type==='sa'||q.type==='frq';});}
 function noteBox(a,key,max){var n=a.notes&&a.notes[key];if(!n)return null;

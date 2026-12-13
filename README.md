@@ -64,6 +64,22 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
   - **Build it by joining groups**: students select organisms and press **Join**; the tool draws the cladogram.
 - You grade each FRQ part in Results: the student's writing and graph appear under the part, with a points box for each part.
 
+## Tools for students
+- **Mark for review** (⚑ button): the question number gets a red corner, and the Submit window lists the marked questions.
+- **Cross out** (✕ next to each choice): greys out a choice the student ruled out. Click ↺ to undo.
+- **Bigger text** (A− / A+): remembered on that computer.
+- **Time warnings**: a banner at 10 minutes and at 5 minutes left.
+- **Glossary**: in the exam settings, write one term per line, like `allele = one version of a gene`. These words are underlined in the questions; students tap them to see the meaning. You can write the meaning in Arabic. Don't explain answers here.
+
+## Teacher tools
+- **👁 Preview as student**: in the editor or on the exam card. Opens the exam exactly as students see it. Nothing is saved, and answers and rubrics are not sent to the preview.
+- **Editor autosave**: unsaved changes are kept on this computer. If the browser closes, open the same exam again (or + New exam) and choose **Yes, restore**.
+- **Extra time**: in *My classes*, put minutes in **Extra time** for a student who needs it; they get it in every exam. During an exam, open the student in Results and press **⏱ Give extra time**. The student sees a message within about a minute.
+- **⤓ Export**: saves the exam as a file (backup, or import it into another account).
+- **🖨 Print**: a paper copy with lines for written answers, grid paper for graphs and a box for cladograms. Tick the box to add the answer key and rubrics at the end.
+- **📊 Question report** (Results): percent correct per question, which choice students picked, and the most common wrong answer. Red = under half correct.
+- **✍ Grade by question** (Results): one FRQ part at a time for the whole class, with the rubric at the top. Type the points and press Enter to jump to the next student.
+
 ## How many students at once?
 
 Google lets your exam server run 30 requests at the same moment. Students only talk to the server for a split second when they save, so this is enough for about 70 students working together: each student's saves go straight to their own row without waiting for anyone else, and if the server is ever busy, the student's page quietly tries again (students don't see an error and nothing is lost: answers are always kept on the computer first).

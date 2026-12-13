@@ -8,7 +8,7 @@
  */
 
 const TAB = { EXAMS: 'Exams', RESULTS: 'Results', DATA: 'Data (do not edit)', ROSTER: 'Classes' };
-const ROSTER_COLS = ['Student ID', 'Class', 'Name', 'PIN'];
+const ROSTER_COLS = ['Student ID', 'Class', 'Name', 'PIN', 'Extra minutes'];
 const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated'];
 const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Score', 'Max', 'Result', 'Times left window',
   'Started', 'Ended', 'Deadline ms', 'Updated ms', 'Answers', 'Violations', 'Short answer points', 'Forgiven',
@@ -56,7 +56,7 @@ function withLock(fn) {
 
 /* Only these take the shared lock. A student's saves write only that student's own row, and rows are never
    moved or deleted while exams run, so 70 students can save at the same time without waiting for each other. */
-const WRITES = ['teacherBulk', 'rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
+const WRITES = ['teacherBulk', 'rosterSetExtra', 'rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
   'start'];
 
 /* ------------------------------------------------------------------ API */
@@ -159,6 +159,10 @@ const API = {
       setPoints(o, m, c.sa);
     }
     if ('forgiven' in c) o.forgiven = !!c.forgiven;
+    if (c.addMinutes) {
+      if (['in_progress', 'unlocked'].indexOf(o.status) < 0) throw new Error('Extra time can only be added while the student is taking the exam.');
+      o.deadline = Math.max(o.deadline, Date.now()) + Math.max(1, Math.min(240, +c.addMinutes || 0)) * 60000;
+    }
     if (c.notes) setNotes(o, m, c.notes);
     if (c.unlock) {
       if (['kicked', 'timeup', 'submitted'].indexOf(o.status) < 0 && o.status !== 'unlocked') throw new Error('This student is still taking the exam.');
@@ -194,8 +198,14 @@ const API = {
     const seen = {}, names = (r.names || []).map(n => clean(n, 60)).filter(n => n && !seen[norm(n)] && (seen[norm(n)] = 1)).slice(0, 80);
     const all = rosterRows(), from = r.oldCls ? clean(r.oldCls, 40) : cls;
     const old = {}; all.filter(x => x.cls === from).forEach(x => { old[norm(x.name)] = x; });
-    const mine = names.map(n => { const o = old[norm(n)]; return o ? { id: o.id, cls: cls, name: n, pin: o.pin } : { id: 's' + Utilities.getUuid().replace(/-/g, '').slice(0, 10), cls: cls, name: n, pin: pin4() }; });
+    const mine = names.map(n => { const o = old[norm(n)]; return o ? { id: o.id, cls: cls, name: n, pin: o.pin, extra: o.extra } : { id: 's' + Utilities.getUuid().replace(/-/g, '').slice(0, 10), cls: cls, name: n, pin: pin4(), extra: 0 }; });
     writeRoster(all.filter(x => x.cls !== from && x.cls !== cls).concat(mine));
+    return { students: rosterRows() };
+  },
+  rosterSetExtra(r) {
+    auth(r);
+    const all = rosterRows(), st = all.filter(x => x.id === String(r.id))[0]; if (!st) throw new Error('Student not found');
+    st.extra = Math.max(0, Math.min(240, Math.round(+r.minutes || 0))); writeRoster(all);
     return { students: rosterRows() };
   },
   rosterDeleteClass(r) { auth(r); writeRoster(rosterRows().filter(x => x.cls !== String(r.cls))); return { students: rosterRows() }; },
@@ -228,14 +238,14 @@ const API = {
     if (!row) throw new Error('Exam code not found.');
     if (sh.getRange(row, 3).getValue() !== 'yes') throw new Error('This exam is not open yet. Wait for your teacher.');
     const m = meta(code);
-    let name, cls, key;
+    let name, cls, key, extraMs = 0;
     if (m.access === 'roster') {
       const st = rosterRows().filter(x => x.id === String(r.sid || ''))[0];
       if (!st || m.classes.indexOf(st.cls) < 0) throw new Error('Choose your class and your name from the list.');
       const cache = CacheService.getScriptCache(), ck = 'pinfail:' + st.id, fails = +(cache.get(ck) || 0);
       if (fails >= 5) throw new Error('Too many wrong PINs. Wait 5 minutes or ask your teacher.');
       if (String(r.pin || '').replace(/\D/g, '') !== st.pin) { cache.put(ck, String(fails + 1), 300); throw new Error('Wrong PIN. Check your PIN card and try again.'); }
-      name = st.name; cls = st.cls; key = code + '|sid:' + st.id;
+      name = st.name; cls = st.cls; key = code + '|sid:' + st.id; extraMs = (st.extra || 0) * 60000;
     } else {
       name = clean(r.name, 60); cls = clean(r.cls, 30);
       if (!name) throw new Error('Type your name.');
@@ -262,7 +272,7 @@ const API = {
     }
     const now = Date.now();
     const o = { id: Utilities.getUuid(), exam: code, name: name, cls: cls, status: 'in_progress', answers: {}, violations: [],
-      sa: {}, forgiven: false, warn: 0, startMs: now, endMs: '', deadline: now + m.minutes * 60000, updated: now, key: key,
+      sa: {}, forgiven: false, warn: 0, startMs: now, endMs: '', deadline: now + m.minutes * 60000 + extraMs, updated: now, key: key,
       cur: 0, lastSeen: now, reconn: 0, ver: 0, layout: cleanLayout(r.layout, m) };
     rs.getRange(rs.getLastRow() + 1, 1, 1, RES_COLS.length).setValues([toRow(o, m)]);
     return { attempt: pub(o, m) };
@@ -359,13 +369,13 @@ function setNotes(o, m, notes) {
   });
 }
 function rosterRows() {
-  return rows(TAB.ROSTER, ROSTER_COLS).filter(v => v[0]).map(v => ({ id: String(v[0]), cls: uncell(v[1]), name: uncell(v[2]), pin: String(v[3]) }));
+  return rows(TAB.ROSTER, ROSTER_COLS).filter(v => v[0]).map(v => ({ id: String(v[0]), cls: uncell(v[1]), name: uncell(v[2]), pin: String(v[3]), extra: +v[4] || 0 }));
 }
 function writeRoster(list) {
   const sh = tab(TAB.ROSTER, ROSTER_COLS), n = sh.getLastRow();
   if (n > 1) sh.getRange(2, 1, n - 1, ROSTER_COLS.length).clearContent();
   list.sort((a, b) => a.cls === b.cls ? a.name.localeCompare(b.name) : a.cls.localeCompare(b.cls));
-  if (list.length) sh.getRange(2, 1, list.length, ROSTER_COLS.length).setValues(list.map(x => [x.id, cell(x.cls), cell(x.name), x.pin]));
+  if (list.length) sh.getRange(2, 1, list.length, ROSTER_COLS.length).setValues(list.map(x => [x.id, cell(x.cls), cell(x.name), x.pin, String(x.extra || 0)]));
 }
 /* what students see: names only (never the PINs) */
 function rosterFor(classes) {
@@ -525,6 +535,7 @@ function studentExam(code) {
     code: code, title: ex.title, instructions: ex.instructions || '', minutes: +ex.minutes, warnings: +ex.warnings || 0,
     calc: ex.calc !== false, formulas: ex.formulas || 'ap', formulaImage: ex.formulas === 'custom' ? (ex.formulaImage || '') : '',
     access: ex.access === 'roster' ? 'roster' : 'open', shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
+    glossary: (ex.glossary || []).slice(0, 150).map(g => ({ t: String(g.t || '').slice(0, 60), d: String(g.d || '').slice(0, 300) })).filter(g => g.t && g.d),
     questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0,
       optImages: (q.optImages || []).some(Boolean) ? q.optImages : undefined,
       parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
