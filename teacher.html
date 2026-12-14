@@ -156,8 +156,8 @@ function preview(x){if(!x.questions||!x.questions.length){U.alertBox('Nothing to
   var w=window.open(studentLink()+'index.html#preview','_blank');if(!w)U.alertBox('Allow pop-ups','Your browser blocked the preview window. Allow pop-ups for this site and try again.');}
 function glossaryBox(){var text=(exam.glossary||[]).map(function(g){return g.t+' = '+g.d;}).join('\n');
   return h('details',{class:'setbox',open:!!(exam.glossary&&exam.glossary.length)||null},h('summary',{style:'cursor:pointer;font-weight:600'},'Glossary for students (optional)'+(exam.glossary&&exam.glossary.length?' · '+exam.glossary.length+' terms':'')),
-    h('p',{class:'small muted'},'One term per line: term = short meaning (you can write the meaning in Arabic). These words are underlined in the questions; students tap them to see the meaning. Avoid explaining answers.'),
-    h('textarea',{dir:'auto',style:'min-height:110px',value:text,placeholder:'allele = one version of a gene\nfrequency = how often something happens (تكرار)\nhomozygous = two identical alleles',
+    h('p',{class:'small muted'},'One term per line: term = short meaning. These words are underlined in the questions; students tap them to see the meaning. Avoid explaining answers.'),
+    h('textarea',{dir:'auto',style:'min-height:110px',value:text,placeholder:'allele = one version of a gene\nfrequency = how often something happens\nhomozygous = two identical alleles',
       oninput:function(e){exam.glossary=e.target.value.split('\n').map(function(l){var i=l.indexOf('=');return i>0?{t:l.slice(0,i).trim(),d:l.slice(i+1).trim()}:null;}).filter(function(g){return g&&g.t&&g.d;}).slice(0,150);ch();}}));}
 function editView(){
   var w=h('div',{class:'wrap'});

@@ -69,12 +69,12 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
 - **Cross out** (✕ next to each choice): greys out a choice the student ruled out. Click ↺ to undo.
 - **Bigger text** (A− / A+): remembered on that computer.
 - **Time warnings**: a banner at 10 minutes and at 5 minutes left.
-- **Glossary**: in the exam settings, write one term per line, like `allele = one version of a gene`. These words are underlined in the questions; students tap them to see the meaning. You can write the meaning in Arabic. Don't explain answers here.
+- **Glossary**: in the exam settings, write one term per line, like `allele = one version of a gene`. These words are underlined in the questions; students tap them to see the meaning. Don't explain answers here.
 
 ## Practice link for students
 Your site has a third link: **…/practice.html** (it is on the teacher page under “🎓 Practice link”).
 - Share it before exam day (class, home, WhatsApp). No code or PIN is needed.
-- It explains how to start the exam, the rule about leaving the window, what to do after a power cut, and every tool, with short Arabic lines.
+- It explains how to start the exam, the rule about leaving the window, what to do after a power cut, and every tool.
 - **Start the practice test** opens 10 short questions, each one teaching one tool (cross-out, mark for review, glossary, enlarging pictures, picture answers, calculator, formula sheet, typing, graphing, cladogram), with a 💡 tip.
 - Students may try leaving the window: they see what would happen, but nothing bad happens in practice.
 - At the end they see their multiple-choice score and example answers.

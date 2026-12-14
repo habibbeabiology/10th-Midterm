@@ -24,14 +24,14 @@ window.PRACTICE_EXAM={
   code:'PRACTICE', title:'Practice: exam tools', minutes:25, warnings:0, calc:true, formulas:'ap', shuffleQ:false, shuffleO:false,
   instructions:'Practice only. Nothing is saved or graded. Try every tool.',
   glossary:[
-    {t:'enzyme',d:'A protein that speeds up a chemical reaction. (إنزيم)'},
-    {t:'substrate',d:'The molecule an enzyme works on. (المادة المتفاعلة / الركيزة)'},
-    {t:'denatured',d:'When a protein loses its shape and stops working. (مُتَمَسِّخ / فَقَدَ شكله)'},
-    {t:'allele',d:'One version of a gene. (أليل)'},
-    {t:'frequency',d:'How often something appears, as a decimal or a percent. (تكرار)'},
-    {t:'optimum',d:'The best value, where something works fastest. (الأمثل)'},
-    {t:'cladogram',d:'A tree diagram that shows how groups of organisms are related. (شجرة تطورية)'},
-    {t:'trait',d:'A feature or character of an organism. (صفة)'}
+    {t:'enzyme',d:'A protein that speeds up a chemical reaction.'},
+    {t:'substrate',d:'The molecule an enzyme works on.'},
+    {t:'denatured',d:'When a protein loses its shape and stops working.'},
+    {t:'allele',d:'One version of a gene.'},
+    {t:'frequency',d:'How often something appears, as a decimal or a percent.'},
+    {t:'optimum',d:'The best value, where something works fastest.'},
+    {t:'cladogram',d:'A tree diagram that shows how groups of organisms are related.'},
+    {t:'trait',d:'A feature or character of an organism.'}
   ],
   questions:[
     {id:'p1',type:'mc',points:1,
