@@ -68,7 +68,8 @@ function setupPw(u){U.openModal(function(box,close){
 });}
 
 /* ================= exam list ================= */
-function loadRoster(){return api('rosterList').then(function(j){roster=j.students||[];return roster;});}
+var rosterV=0;   // a list that arrives after a newer save must not replace it
+function loadRoster(){var v=rosterV;return api('rosterList').then(function(j){if(v===rosterV)roster=j.students||[];return roster;});}
 function classList(){var o={};roster.forEach(function(st){o[st.cls]=1;});return Object.keys(o).sort();}
 function loadExams(){var n=navN;Promise.all([api('listExams'),loadRoster()]).then(function(r){exams=r[0].exams.sort(function(a,b){return b.updated-a.updated;});
   if(navN===n||view==='exams')go('exams');},fail);}   // don't pull the teacher back if they already went somewhere else
@@ -77,6 +78,10 @@ function examsView(){
   var link=studentLink();
   w.appendChild(h('section',{class:'card'},h('h2',null,'Student link'),h('p',{class:'muted',style:'margin-top:0'},'Open this on the lab computers. Students type the exam code shown below for each exam.'),
     h('div',{class:'linkbox'},h('code',null,link),h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(link).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'))));
+  var plink=link+'practice.html';
+  w.appendChild(h('section',{class:'card'},h('h2',null,'🎓 Practice link (for students)'),h('p',{class:'muted',style:'margin-top:0'},'Share this before exam day. Students learn the rules and practice every tool (calculator, formula sheet, graphing, cladograms, cross-out, glossary) in a short test. No code needed, nothing is saved, and it does not count toward any grade.'),
+    h('div',{class:'linkbox'},h('code',null,plink),h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(plink).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'),
+      h('a',{class:'btn small',href:plink,target:'_blank'},'Open'))));
   w.appendChild(h('div',{class:'row',style:'margin:24px 0 12px'},h('h2',{style:'margin:0'},'My exams'),h('span',{class:'spacer'}),
     h('button',{class:'btn',onclick:importExam},'Import questions file'),
     h('button',{class:'btn primary',onclick:function(){openEditor(newExam());}},'+ New exam')));
@@ -399,14 +404,14 @@ function classesView(){
   w.appendChild(h('p',{class:'muted',style:'margin-top:0'},'Each student gets a 4-digit PIN. On exam day students choose their class and name and type their PIN, so nobody can start an exam as someone else. Print the PIN cards and hand them out.'));
   if(!cl.length)w.appendChild(h('div',{class:'card empty'},'No classes yet. Click “+ New class” and paste your student list.'));
   cl.forEach(function(c){var sts=roster.filter(function(st){return st.cls===c;});
-    var del=h('button',{class:'btn small danger',onclick:function(){if(!del._a){del._a=1;del.textContent='Click again to delete '+c;del.className='btn small dangerfill';return;}api('rosterDeleteClass',{cls:c}).then(function(j){roster=j.students;render();},fail);}},'Delete class');
+    var del=h('button',{class:'btn small danger',onclick:function(){if(!del._a){del._a=1;del.textContent='Click again to delete '+c;del.className='btn small dangerfill';return;}api('rosterDeleteClass',{cls:c}).then(function(j){rosterV++;roster=j.students;render();},fail);}},'Delete class');
     w.appendChild(h('section',{class:'card'},h('div',{class:'row'},h('h3',{style:'margin:0',dir:'auto'},c),h('span',{class:'muted small'},sts.length+' students'),h('span',{class:'spacer'}),
         h('button',{class:'btn small',onclick:function(){editClass(c);}},'Edit list'),h('button',{class:'btn small primary',onclick:function(){printCards(c,sts);}},'Print PIN cards'),del),
       h('div',{style:'overflow:auto;margin-top:10px'},h('table',null,h('thead',null,h('tr',null,h('th',null,'Student'),h('th',null,'PIN'),h('th',{title:'Added to this student’s time in every exam (accommodations)'},'Extra time'),h('th',null,''))),
         h('tbody',null,sts.map(function(st){return h('tr',null,h('td',{dir:'auto'},st.name),h('td',null,h('span',{class:'code',style:'font-size:16px'},st.pin)),
           h('td',null,h('span',{class:'row',style:'gap:4px'},h('input',{type:'number',min:'0',max:'240',value:String(st.extra||0),style:'width:76px',onchange:function(e){var v=e.target;
-            api('rosterSetExtra',{id:st.id,minutes:+v.value||0}).then(function(j){roster=j.students;v.style.borderColor='var(--ok)';},fail);}}),h('span',{class:'small muted'},'min'))),
-          h('td',{style:'text-align:right'},h('button',{class:'btn small',title:'Give this student a new PIN (for example if a classmate saw it)',onclick:function(e){var d=busy(e.target,'…');api('rosterNewPin',{id:st.id}).then(function(j){d();roster=j.students;render();},function(er){d();fail(er);});}},'New PIN')));}))))));});
+            api('rosterSetExtra',{id:st.id,minutes:+v.value||0}).then(function(j){rosterV++;roster=j.students;v.style.borderColor='var(--ok)';},fail);}}),h('span',{class:'small muted'},'min'))),
+          h('td',{style:'text-align:right'},h('button',{class:'btn small',title:'Give this student a new PIN (for example if a classmate saw it)',onclick:function(e){var d=busy(e.target,'…');api('rosterNewPin',{id:st.id}).then(function(j){d();rosterV++;roster=j.students;render();},function(er){d();fail(er);});}},'New PIN')));}))))));});
   return w;
 }
 function editClass(c){U.openModal(function(box,close){
@@ -419,7 +424,7 @@ function editClass(c){U.openModal(function(box,close){
   box.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:close},'Cancel'),h('button',{class:'btn primary',onclick:function(e){
     var names=ta.value.split(/\n+/).map(function(x){return x.replace(/\t/g,' ').trim();}).filter(Boolean);
     if(!nm.value.trim()){msg.textContent='Give the class a name.';return;}if(!names.length){msg.textContent='Add at least one student.';return;}
-    var d=busy(e.target);api('rosterSave',{cls:nm.value.trim(),oldCls:c||undefined,names:names}).then(function(j){d();roster=j.students;close();render();},function(er){d();msg.textContent=er.message;});}},'Save class')));
+    var d=busy(e.target);api('rosterSave',{cls:nm.value.trim(),oldCls:c||undefined,names:names}).then(function(j){d();rosterV++;roster=j.students;close();render();},function(er){d();msg.textContent=er.message;});}},'Save class')));
   setTimeout(function(){(c?ta:nm).focus();},20);},{wide:true});}
 function printCards(c,sts){
   var pa=document.getElementById('printarea');if(!pa){pa=h('div',{id:'printarea'});document.body.appendChild(pa);}

@@ -16,7 +16,8 @@
 var h=U.h, LK='onlineExamAttempt_v1';
 /* Local copy, saved on this computer after every change:
    {id, code, exam, order, optOrder, answers, cur, deadline, lastTick, offset, warningsUsed, phase, name, cls, kickReason, status} */
-var PREVIEW=location.hash==='#preview';
+var PRACTICE=location.hash==='#practice';
+var PREVIEW=location.hash==='#preview'||PRACTICE;   // preview and practice: nothing is sent or stored
 var L=PREVIEW?null:U.fetchStore(LK);
 var EK=LK+'_exam';        // the exam itself (pictures included) is stored once under its own key
 var E=L?(L.exam||U.fetchStore(EK)||null):null;    // the exam (no answer key; that stays on the server); only reused mid-exam
@@ -82,6 +83,7 @@ function removed(){exitFS();clearLocal();U.closeOverlays();render();U.alertBox('
 
 /* ---------- leaving the window (on purpose) ---------- */
 function violation(reason){
+  if(L&&L.practice&&L.phase==='exam'){practiceLeft(reason);return;}
   if(!monitoring())return;var now=Date.now();if(now-lastV<1500)return;lastV=now;
   if(L.warningsUsed<(E.warnings||0)){L.warningsUsed++;save();showWarning(reason);}
   else lockLocal(reason);
@@ -91,7 +93,7 @@ function violation(reason){
     function(e){if(!e.server&&n<200)setTimeout(function(){send(n+1);},4000);});})(0);
 }
 document.addEventListener('visibilitychange',function(){if(document.hidden)violation('Switched to another tab, window or program');});
-window.addEventListener('blur',function(){if(!monitoring())return;setTimeout(function(){if(!document.hasFocus())violation('Clicked or switched outside the exam window');},350);});
+window.addEventListener('blur',function(){if(!monitoring()&&!(L&&L.practice&&L.phase==='exam'))return;setTimeout(function(){if(!document.hasFocus())violation('Clicked or switched outside the exam window');},350);});
 function onFS(){if(!isFS()&&!expectingExit&&!warnOpen)violation('Left full screen');}
 document.addEventListener('fullscreenchange',onFS);document.addEventListener('webkitfullscreenchange',onFS);
 window.addEventListener('beforeunload',function(e){if(monitoring()){e.preventDefault();e.returnValue='';}});
@@ -100,6 +102,14 @@ document.addEventListener('keydown',function(e){if(!monitoring())return;var k=(e
   var block=k==='f12'||k==='f5'||k==='f11'||k==='printscreen'||k==='escape'||k==='meta'||k==='os'||(e.altKey&&(k==='arrowleft'||k==='arrowright'||k==='tab'||k==='f4'))||
     (c&&e.shiftKey)||(c&&['c','v','x','p','s','u','f','r','w','t','n','l','o','h','j','d','g','k','e','tab'].indexOf(k)>=0);
   if(block){e.preventDefault();e.stopPropagation();}},true);
+
+function practiceLeft(reason){var now=Date.now();if(warnOpen||now-lastV<1500)return;lastV=now;warnOpen=true;U.closeOverlays();
+  U.openModal(function(box,close){box.className='warnbox';box.appendChild(h('div',{class:'bigicon'},'🎓'));box.appendChild(h('h1',null,'Practice: you left the exam window'));
+    box.appendChild(h('p',null,'What happened: '+reason+'.'));
+    box.appendChild(h('p',null,h('b',null,'In the real exam this is NOT allowed.'),' Your teacher decides what happens: you may get a warning, or your exam ends right away and is marked FAIL.'));
+    box.appendChild(h('p',{class:'small'},'These all count as leaving: clicking outside the exam, Alt+Tab, the Windows key, Esc (leaving full screen), opening another tab or program.'));
+    box.appendChild(h('button',{class:'btn primary big',onclick:function(){enterFS().catch(function(){}).then(function(){warnOpen=false;close();lastV=Date.now()-1200;});}},'Back to the practice'));
+  },{solid:true});}
 
 /* ---------- timer ---------- */
 function startTimer(){clearInterval(timerId);var n=0;timerId=setInterval(function(){if(!L||L.phase!=='exam'&&L.phase!=='paused'){clearInterval(timerId);return;}
@@ -111,7 +121,7 @@ function startTimer(){clearInterval(timerId);var n=0;timerId=setInterval(functio
 /* ---------- lifecycle ---------- */
 function lockLocal(reason){if(!L)return;L.phase='locked';L.kickReason=reason;save();clearInterval(timerId);U.closeOverlays();warnOpen=false;exitFS();render();}
 function finish(reason){if(!L||L.phase!=='exam')return;
-  if(L.preview){L.phase='done';L.status=reason;clearInterval(timerId);U.closeOverlays();render();return;}clearTimeout(typeT);L.phase='submitting';L.submitReason=reason;L.submitAt=U.now();save();clearInterval(timerId);U.closeOverlays();warnOpen=false;exitFS();render();sendSubmit();}
+  if(L.preview){L.phase='done';L.status=reason;clearInterval(timerId);U.closeOverlays();warnOpen=false;if(L.practice)exitFS();render();window.scrollTo(0,0);return;}clearTimeout(typeT);L.phase='submitting';L.submitReason=reason;L.submitAt=U.now();save();clearInterval(timerId);U.closeOverlays();warnOpen=false;exitFS();render();sendSubmit();}
 function sendSubmit(){var id=L.id;
   (function send(){U.api('submit',{id:id,answers:L.answers,cur:L.cur,ver:L.ver||0,reason:L.submitReason,at:L.submitAt||U.now()}).then(function(j){
       if(j.attempt.status==='kicked'){L.phase='locked';}else{L.phase='done';L.status=j.attempt.status;}save();render();},
@@ -174,7 +184,10 @@ function gl(text){var re=glossaryRe();text=String(text||'');if(!re)return text;v
 function showTerm(el,t){[].slice.call(document.querySelectorAll('.gpop')).forEach(function(x){x.remove();});var r=el.getBoundingClientRect();
   var pop=h('div',{class:'gpop',dir:'auto'},h('b',null,t),h('div',null,GMAP[t.toLowerCase()]||''));document.body.appendChild(pop);
   pop.style.left=Math.max(8,Math.min(innerWidth-pop.offsetWidth-8,r.left))+'px';pop.style.top=(r.bottom+6+pop.offsetHeight>innerHeight?r.top-pop.offsetHeight-6:r.bottom+6)+'px';
-  setTimeout(function(){document.addEventListener('pointerdown',function x(ev){if(!pop.contains(ev.target)){pop.remove();document.removeEventListener('pointerdown',x,true);}},true);},0);}
+}
+function closeTerms(){[].slice.call(document.querySelectorAll('.gpop')).forEach(function(x){x.remove();});}
+document.addEventListener('pointerdown',function(ev){var t=ev.target;if(t&&t.closest&&(t.closest('.gpop')||t.closest('.gterm')))return;closeTerms();},true);
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape')closeTerms();},true);
 
 /* ---------- calculator + formula sheet (inside the exam window, so using them is allowed) ---------- */
 var calcP=null,formP=null;
@@ -185,7 +198,7 @@ function toggleForm(){if(formP){formP.remove();formP=null;}else{formP=U.formulaP
 function closeTools(){if(calcP){calcP.remove();calcP=null;}if(formP){formP.remove();formP=null;}dock();}
 
 /* ---------- screens ---------- */
-function render(){var a=U.app();a.innerHTML='';a.className='student';if(!L||L.phase!=='exam')closeTools();
+function render(){closeTerms();var a=U.app();a.innerHTML='';a.className='student';if(!L||L.phase!=='exam')closeTools();
   if(!L)a.appendChild(E?startScreen():codeScreen());
   else if(L.phase==='exam')a.appendChild(examScreen());
   else if(L.phase==='resume')a.appendChild(resumeScreen());
@@ -280,11 +293,13 @@ function examScreen(){
     h('span',{class:'muted',id:'anscount'},'Answered '+answered()+' / '+n),h('span',{id:'timer',class:'timer'+(L.deadline-U.now()<5*60000?' low':'')},'⏱ '+U.fmtLeft(L.deadline-U.now())),
     h('button',{class:'btn primary',onclick:submitModal},'Submit exam')));
   var m=h('div',{class:'exam-main'});
-  if(L.preview)wrap.insertBefore(h('div',{class:'previewbar'},'👁 PREVIEW — this is what students see. Nothing is saved, the timer is only for show, and leaving the window is not checked.'),wrap.firstChild);
+  if(L.practice)wrap.insertBefore(h('div',{class:'previewbar practice'},'🎓 PRACTICE — nothing is saved or graded. Try every tool!'),wrap.firstChild);
+  else if(L.preview)wrap.insertBefore(h('div',{class:'previewbar'},'👁 PREVIEW — this is what students see. Nothing is saved, the timer is only for show, and leaving the window is not checked.'),wrap.firstChild);
   L.flags=L.flags||{};L.struck=L.struck||{};var flagged=!!L.flags[q.id];
   m.appendChild(h('div',{class:'row qmeta'},h('span',null,'Question '+(L.cur+1)+' of '+n+' · '+q.points+' point'+(q.points==1?'':'s')),h('span',{class:'spacer'}),
     h('button',{class:'flagbtn'+(flagged?' on':''),'aria-pressed':flagged?'true':'false',onclick:function(e){L.flags[q.id]=!L.flags[q.id];if(!L.flags[q.id])delete L.flags[q.id];save();
       e.currentTarget.classList.toggle('on',!!L.flags[q.id]);e.currentTarget.textContent=L.flags[q.id]?'🚩 Marked for review':'⚑ Mark for review';var d=document.querySelector('.dot.cur');if(d)d.classList.toggle('flag',!!L.flags[q.id]);}},flagged?'🚩 Marked for review':'⚑ Mark for review')));
+  if(L.practice&&q.tip)m.appendChild(h('div',{class:'tipbox'},h('b',null,'💡 How to use this tool: '),q.tip));
   if(q.text)m.appendChild(h('div',{class:'qtext',dir:'auto'},gl(q.text)));
   if(q.image)m.appendChild(h('div',null,h('img',{class:'qimg zoomable',src:q.image,alt:'',style:'max-height:380px',title:'Click to enlarge',onclick:function(){zoom(q.image);}}),h('div',{class:'small muted'},'🔍 Click the picture to enlarge it')));
   if(q.type==='frq'){(q.parts||[]).forEach(function(p){var cur=(L.answers[q.id]||{})[p.id]||{};
@@ -340,12 +355,41 @@ function pausedScreen(){var msg=h('p',{style:'color:var(--bad)'});
 function lockedScreen(){return h('div',{class:'endscreen fail'},h('div',{class:'box'},h('div',{class:'bigicon'},'⛔'),h('h1',null,'Exam ended'),
   h('p',null,h('b',null,'You left the exam window. Your exam was stopped and marked as FAIL.')),h('p',null,'Reason: '+(L.kickReason||'left the exam window')),
   h('p',null,'Your answers were sent to your teacher. Raise your hand and wait. Do not close this page.')));}
-function doneScreen(){return h('div',{class:'endscreen done'},h('div',{class:'box'},h('div',{class:'bigicon'},'✅'),h('h1',null,L.status==='timeup'?'Time is up':'Exam submitted'),
+function practiceDone(){var good=0,mcN=0,list=h('div');
+  L.order.forEach(function(id,i){var q=qById(id),a=L.answers[id],card=h('div',{class:'card revcard'});
+    card.appendChild(h('div',{class:'qmeta'},'Question '+(i+1)));card.appendChild(h('div',{style:'white-space:pre-wrap;margin-bottom:8px',dir:'auto'},String(q.text||'').split('\n\n').pop()));
+    if(q.type==='mc'){mcN++;var ord=L.optOrder[q.id]||q.options.map(function(_,j){return j;}),lt=function(o){return U.letter(ord.indexOf(o));},right=a===q.correct;if(right)good++;
+      var nm=function(o){return q.options[o]?' — '+q.options[o]:'';};
+      card.appendChild(h('div',{class:right?'revok':'revbad'},a==null?'✗ You did not answer.':(right?'✓ Correct: ':'✗ Your answer: ')+(a!=null?lt(a)+nm(a):'')));
+      if(!right)card.appendChild(h('div',{class:'revok'},'Correct answer: '+lt(q.correct)+nm(q.correct)));
+      if(q.explain)card.appendChild(h('div',{class:'small',style:'margin-top:4px'},q.explain));}
+    else{var parts=q.type==='sa'?[{label:'',example:q.example}]:q.parts;
+      parts.forEach(function(p){card.appendChild(h('div',{class:'small',style:'margin-top:6px'},h('b',null,'Example answer'+(p.label?' ('+p.label+')':'')+': '),p.example||''));});
+      card.appendChild(h('div',{class:'small muted',style:'margin-top:4px'},has(a)?'You answered this. In the real exam your teacher grades it.':'You did not answer this one.'));}
+    list.appendChild(card);});
+  return h('div',{class:'wrap',style:'max-width:860px;padding-top:30px'},h('div',{class:'card',style:'text-align:center'},h('div',{class:'bigicon'},'🎉'),h('h1',null,'Practice finished!'),
+      h('p',{style:'font-size:20px'},'Multiple choice: '+good+' of '+mcN+' correct.'),
+      h('p',null,'In the real exam you will NOT see your score or the answers. Your teacher gets your answers.'),
+      h('div',{class:'row',style:'justify-content:center'},h('button',{class:'btn primary big',onclick:function(){location.reload();}},'Practice again'),h('a',{class:'btn big',href:'practice.html'},'Back to the guide'))),
+    h('h2',null,'Check your answers'),list);}
+function doneScreen(){if(L.practice)return practiceDone();return h('div',{class:'endscreen done'},h('div',{class:'box'},h('div',{class:'bigicon'},'✅'),h('h1',null,L.status==='timeup'?'Time is up':'Exam submitted'),
   h('p',null,'Thank you, '+L.name+'. Your answers were sent to your teacher.'),h('p',null,'You may raise your hand now.'),
   L.preview?h('button',{class:'btn',style:'margin-top:30px',onclick:function(){window.close();}},'Close preview'):h('button',{class:'btn',style:'margin-top:30px',onclick:function(){clearLocal();render();}},'Finish (next student)')));}
 
 /* ---------- boot ---------- */
-if(PREVIEW){E=U.fetchStore('examPreview');
+if(PRACTICE){U.app().innerHTML='';var sc=document.createElement('script');sc.src='practice-exam.js?v=1';
+  sc.onerror=function(){U.alertBox('Could not load the practice','Check the internet and reload the page.');};
+  sc.onload=function(){E=window.PRACTICE_EXAM;var go=h('button',{class:'btn primary big',onclick:function(){
+      L={preview:true,practice:true,id:'practice',code:'PRACTICE',order:E.questions.map(function(q){return q.id;}),optOrder:{},answers:{},cur:0,deadline:Date.now()+E.minutes*60000,lastTick:Date.now(),warningsUsed:0,phase:'exam',name:'Practice',flags:{},struck:{}};
+      enterFS().catch(function(){}).then(function(){lastV=Date.now();render();startTimer();});}},'Start the practice (full screen)');
+    U.app().appendChild(h('div',{class:'start'},h('div',{class:'card',style:'max-width:640px'},h('div',{class:'bigicon'},'🎓'),h('h1',null,'Practice the exam tools'),
+      h('p',null,'This is a practice test with '+E.questions.length+' short questions. Each question shows you one tool and how to use it.'),
+      h('ul',{style:'text-align:left;font-size:17px;line-height:1.6'},h('li',null,'Nothing is saved or graded. You can practice as many times as you want.'),
+        h('li',null,'The exam opens in full screen, like the real exam.'),h('li',null,'Here you may leave the window to see what happens. In the real exam you may NOT.'),
+        h('li',null,'At the end you can check your answers.')),go,
+      h('p',{style:'margin-top:16px'},h('a',{href:'practice.html'},'← Back to the guide')))));};
+  document.body.appendChild(sc);}
+else if(PREVIEW){E=U.fetchStore('examPreview');
   if(!E){U.app().innerHTML='';U.app().appendChild(h('div',{class:'start'},h('div',{class:'card'},h('h1',null,'Nothing to preview'),h('p',null,'Open the preview from the exam editor on the teacher page.'))));}
   else{var po=E.questions.map(function(q){return q.id;});if(E.shuffleQ)po=shuffle(po);var oo={};E.questions.forEach(function(q){if(q.type==='mc'){var ix=q.options.map(function(_,i){return i;});oo[q.id]=E.shuffleO?shuffle(ix):ix;}});
     L={preview:true,id:'preview',code:'PREVIEW',order:po,optOrder:oo,answers:{},cur:0,deadline:Date.now()+(+E.minutes||60)*60000,lastTick:Date.now(),warningsUsed:0,phase:'exam',name:'Teacher preview',flags:{},struck:{}};

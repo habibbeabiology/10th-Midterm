@@ -254,3 +254,8 @@ body.fs3 .qtext,body.fs3 .choice,body.fs3 .frqlabel,body.fs3 textarea.sa{font-si
 .examtop>.muted{white-space:nowrap}
 @media (max-width:1400px){.examtop .toolbtn{padding:6px 9px}.examtop #anscount{display:none}}
 @media (max-width:1100px){.examtop .t{max-width:200px}.examtop>.muted{display:none}.examtop{gap:8px;padding:10px 12px}}
+/* practice mode */
+.previewbar.practice{background:#0b7a62}
+.tipbox{background:#eaf6f2;border:1.5px solid #a8d5c8;border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:16px;line-height:1.45}
+.revcard{margin:12px 0;padding:14px 16px}.revok{color:var(--ok);font-weight:700}.revbad{color:var(--bad);font-weight:700}
+a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
