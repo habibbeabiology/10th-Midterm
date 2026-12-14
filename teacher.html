@@ -22,7 +22,7 @@ function studentLink(){return location.href.replace(/[?#].*$/,'').replace(/teach
 function api(a,d){return U.api(a,Object.assign({pw:pw},d||{}));}
 function busy(btn,text){if(btn){btn.disabled=true;btn._t=btn.textContent;btn.textContent=text||'Saving…';}return function(){if(btn){btn.disabled=false;btn.textContent=btn._t;}};}
 function fail(e){if(/Wrong password|NO_PASSWORD/.test(e.message)){pw='';sessionStorage.removeItem('examPw');U.store('examPwSaved',null);view='login';render();}U.alertBox('Something went wrong',e.message);}
-var navN=0;function go(v){navN++;view=v;clearInterval(resTimer);render();}
+var navN=0;function go(v){navN++;var ub=document.getElementById('undobar');if(ub)ub.remove();view=v;clearInterval(resTimer);render();}
 function render(){var y=window.scrollY;var a=U.app();a.innerHTML='';a.className='builder';
   if(view!=='login')a.appendChild(topbar());
   a.appendChild(view==='login'?loginView():view==='exams'?examsView():view==='edit'?editView():view==='classes'?classesView():view==='grade'?gradeView():resultsView());
@@ -218,8 +218,8 @@ function qCard(q,i){
   var head=h('div',{class:'qhead'},h('span',{class:'qnum'},'Q'+(i+1)),typeSel,
     q.type==='frq'?h('span',{class:'muted small'},'Total '+frqTotal(q)+' pts'):h('input',{type:'number',class:'pts',min:'0',step:'0.5',value:q.points,title:'Points',onchange:function(e){q.points=Math.max(0,parseFloat(e.target.value)||0);ch();render();}}),q.type==='frq'?null:h('span',{class:'muted small'},'pts'),h('span',{class:'spacer'}),
     h('button',{class:'icon-btn',title:'Move up',disabled:i===0,onclick:function(){move(i,-1);}},'↑'),h('button',{class:'icon-btn',title:'Move down',disabled:i===exam.questions.length-1,onclick:function(){move(i,1);}},'↓'),
-    h('button',{class:'icon-btn',title:'Duplicate',onclick:function(){var c=JSON.parse(JSON.stringify(q));c.id=U.uid();exam.questions.splice(i+1,0,c);ch();redraw();}},'⧉'),
-    h('button',{class:'icon-btn del',title:'Delete question',onclick:function(){exam.questions.splice(i,1);ch();redraw();}},'✕'));
+    h('button',{class:'icon-btn',title:'Duplicate',onclick:function(){var k=exam.questions.indexOf(q);if(k<0)return;var c=JSON.parse(JSON.stringify(q));c.id=U.uid();exam.questions.splice(k+1,0,c);ch();render();}},'⧉'),
+    h('button',{class:'icon-btn del',title:'Delete question',onclick:function(){deleteQ(q);}},'✕'));
   var body=[h('textarea',{dir:'auto',value:q.text,placeholder:q.type==='frq'?'Type the FRQ stem (the experiment, data or scenario)… The parts go below.':'Type the question…',oninput:function(e){q.text=e.target.value;ch();}})];
   if(q.image)body.push(h('div',null,h('img',{class:'qimg',src:q.image,alt:''}),h('button',{class:'btn small danger',onclick:function(){q.image='';ch();redraw();}},'Remove picture')));
   else body.push(h('div',{style:'margin-top:8px'},h('button',{class:'btn small',onclick:function(){U.pickFile('image/*',false,function(f){if(f[0])U.shrinkImage(f[0],function(d){q.image=d;ch();redraw();});});}},'+ Add picture (diagram, graph…)')));
@@ -275,6 +275,12 @@ function rubricBox(o){return h('details',{class:'rubric',open:!!o.rubric||null},
   h('textarea',{dir:'auto',style:'min-height:70px;margin-top:6px',value:o.rubric||'',placeholder:'e.g.\n1 point: identifies temperature as the independent variable.\nAccept: "the temperature", "°C".',oninput:function(e){o.rubric=e.target.value;ch();}}),
   h('div',{class:'small muted'},'Students never see this. It is used for grading (also by Claude). Write what earns each point and what answers to accept.'));}
 function move(i,d){var q=exam.questions.splice(i,1)[0];exam.questions.splice(i+d,0,q);ch();render();}
+/* delete by the question itself (never by a remembered position), redraw the whole list, and offer Undo */
+var undoT=null;
+function deleteQ(q){var k=exam.questions.indexOf(q);if(k<0)return;exam.questions.splice(k,1);ch();render();
+  var old=document.getElementById('undobar');if(old)old.remove();clearTimeout(undoT);
+  var bar=h('div',{id:'undobar',class:'undobar'},'Question '+(k+1)+' deleted.',h('button',{class:'btn small',onclick:function(){if(exam.questions.indexOf(q)<0){exam.questions.splice(Math.min(k,exam.questions.length),0,q);ch();render();}bar.remove();}},'Undo'));
+  document.body.appendChild(bar);undoT=setTimeout(function(){bar.remove();},8000);}
 function pasteModal(){U.openModal(function(box,close){
   var ta=h('textarea',{dir:'auto',style:'min-height:240px;font-family:ui-monospace,Consolas,monospace;font-size:14px',placeholder:'Paste your questions here…'});
   box.appendChild(h('h2',null,'Paste many questions'));
