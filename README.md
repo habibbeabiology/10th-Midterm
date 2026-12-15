@@ -57,6 +57,7 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
 
 - **Multiple choice (MCQ)** and **True / False**: marked automatically.
 - **Short answer**: one written answer; you give the points.
+- **Multiple-choice set**: one stem (passage, data table or picture) shown once, then parts (a), (b), (c)… Each part has its own question, choices, correct answer and points, and is graded automatically. Students must answer every part before the question turns green.
 - **Free response (FRQ)**: a stem (scenario, data, optional picture) with parts (a), (b), (c)… Each part has its own points and answer type: **Written answer**, **Graph**, or **Written + graph**. For graph parts you can draw the x and y axes for students (with or without axis labels) or leave the paper blank so students draw and label everything themselves. Use **Try the graph tool** to see what students get.
 - The graph tool is grid paper with: **Point**, **Line**, **Bar**, **Draw** (freehand), **Label** (type text such as axis titles, units, scale numbers and a key), **Eraser**, **Undo**, **Clear**, four colours for different data sets, and **Snap to grid**.
 - **Cladogram** parts (or **Written + cladogram**): you can list the organisms (taxa) — students then get them as suggestions — or leave the list empty. Choose how students make it:

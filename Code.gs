@@ -482,6 +482,7 @@ function score(o, m) {
     max += q.points;
     if (q.type === 'sa') { if (o.sa[q.id] != null) sa += +o.sa[q.id] || 0; }
     else if (q.type === 'frq') (q.parts || []).forEach(p => { const v = o.sa[q.id + '.' + p.id]; if (v != null) sa += +v || 0; });
+    else if (q.type === 'mcset') { const a = o.answers[q.id] || {}; (q.parts || []).forEach(p => { if (a[p.id] != null && a[p.id] === p.correct) auto += p.points; }); }
     else if (o.answers[q.id] != null && o.answers[q.id] === q.correct) auto += q.points;
   });
   return { total: auto + sa, max: max };
@@ -509,6 +510,12 @@ function cleanAnswers(ans, m) {
             && JSON.stringify(a.c).length <= 30000) e.c = a.c;
         if (e.t || e.g || e.c) parts[p.id] = e;
       });
+      if (Object.keys(parts).length) out[q.id] = parts;
+    }
+    else if (q.type === 'mcset') {
+      if (!v || typeof v !== 'object') return;
+      const parts = {};
+      (q.parts || []).forEach(p => { const n = parseInt(v[p.id], 10); if (n >= 0 && n < p.n) parts[p.id] = n; });
       if (Object.keys(parts).length) out[q.id] = parts;
     }
     else { const n = parseInt(v, 10); if (n >= 0 && n < q.n) out[q.id] = n; }
@@ -539,7 +546,9 @@ function studentExam(code) {
     questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0,
       optImages: (q.optImages || []).some(Boolean) ? q.optImages : undefined,
       parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
-        axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '', taxa: (p.taxa || []).slice(0, 30), cstyle: p.cstyle === 'join' ? 'join' : 'draw' })) : undefined }))
+        axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '', taxa: (p.taxa || []).slice(0, 30), cstyle: p.cstyle === 'join' ? 'join' : 'draw' }))
+        : q.type === 'mcset' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, options: p.options || [],
+            optImages: (p.optImages || []).some(Boolean) ? p.optImages : undefined })) : undefined }))
   };
   try {
     const s = JSON.stringify(Object.assign({ _classes: ex.classes || [] }, b)), parts = {}; let n = 0;
@@ -574,7 +583,8 @@ function meta(code) {
   const m = { code: code, minutes: +ex.minutes || 60, warnings: +ex.warnings || 0,
     access: ex.access === 'roster' ? 'roster' : 'open', classes: (ex.classes || []).slice(),
     questions: ex.questions.map(q => ({ id: q.id, type: q.type, points: +q.points || 0, correct: q.correct, n: (q.options || []).length,
-      parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0 })) : undefined })) };
+      parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0 }))
+        : q.type === 'mcset' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0, correct: p.correct, n: (p.options || []).length })) : undefined })) };
   try { c.put(k, JSON.stringify(m), 21600); } catch (x) {}
   return m;
 }
