@@ -95,7 +95,15 @@ Your site has a third link: **…/practice.html** (it is on the teacher page und
 
 Google lets your exam server run 30 requests at the same moment. Students only talk to the server for a split second when they save, so this is enough for about 70 students working together: each student's saves go straight to their own row without waiting for anyone else, and if the server is ever busy, the student's page quietly tries again (students don't see an error and nothing is lost: answers are always kept on the computer first).
 
-**Before exam day, run the Server check** (teacher page → My exams → bottom of the page). It sends 70 virtual students to your real server (all pressing Start within 20 seconds, then saving more often than real students) and tells you whether it coped. It creates a temporary exam and deletes it afterwards. Run it when no real exam is going on.
+**Before exam day, run the Server check** (teacher page → My exams → bottom of the page). Virtual students open a temporary copy of an exam, press Start, save answers and submit, like real students; the copy is deleted at the end. You can change every setting:
+- **Preset**: *Real exam day* or *Stress test (harder than real)*.
+- **Exam to copy**: 20 simple questions, or a copy of one of your exams (pictures make it heavier to open: the most realistic choice).
+- **Virtual students**, **classes** and **time between class starts** (e.g. 9th grade, then 10th grade 5 minutes later).
+- **Start rush**: how many seconds one class takes to press Start.
+- **Exam length**, **how often each student saves**, **% of students typing FRQ answers** (they save every 3–5 s) and **how long typed answers are**.
+- **% of students who lose internet** for 1–2 minutes and then send everything at once.
+- **Students submit** all at the same moment (time runs out) or spread out.
+The results show each step (open, start, save, submit) with average and slowest reply times and retries. For the most accurate result, run it from the computer lab at the time of day of the exam. Your last settings are remembered.
 
 On exam day, if possible, let the two classes press **Start** a minute or two apart.
 

@@ -267,3 +267,10 @@ button.timer.hid:hover .tval,button.timer.hid:focus-visible .tval,button.timer.h
 button.timer.hid:hover .tlabel,button.timer.hid:focus-visible .tlabel,button.timer.hid.shown .tlabel{display:none}
 button.timer.hid .tlabel{font-weight:700;font-size:17px;color:var(--muted)}
 button.timer.hid:not(.shown):not(:hover){background:var(--bg);color:inherit}
+/* server check settings */
+.ltform{display:grid;gap:6px;margin:8px 0 4px}
+.ltrow{display:grid;grid-template-columns:230px auto 1fr;gap:4px 12px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.ltrow .ltl{font-weight:600;font-size:14px}.ltrow .ltl2{grid-column:3}
+@media (max-width:800px){.ltrow{grid-template-columns:1fr}.ltrow .ltl2{grid-column:1}}
+.ltrow{padding:2px 0}.ltrow input,.ltrow select{padding:5px 8px;font-size:15px}
+.ltrow .ltl2{font-size:13px;line-height:1.3}
