@@ -72,6 +72,9 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
 - **Time warnings**: a banner at 10 minutes and at 5 minutes left.
 - **Glossary**: in the exam settings, write one term per line, like `allele = one version of a gene`. These words are underlined in the questions; students tap them to see the meaning. Don't explain answers here.
 
+## Adding questions to an existing exam
+Open the exam in the editor and click **+ Add questions from a file** (next to the other "+ …" buttons). Choose any questions file (an import file, or one made with ⤓ Export). Tick the questions you want; questions that are already in the exam are unticked and marked “already in exam”. They are added at the end; your exam’s title, time, classes and settings stay the same. Glossary terms from the file that your exam does not have can be added too. Press **Save exam** afterwards.
+
 ## Practice link for students
 Your site has a third link: **…/practice.html** (it is on the teacher page under “🎓 Practice link”).
 - Share it before exam day (class, home, WhatsApp). No code or PIN is needed.

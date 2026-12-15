@@ -284,3 +284,8 @@ button.timer.hid:not(.shown):not(:hover){background:var(--bg);color:inherit}
 .gbox{position:relative}
 .greadout{position:absolute;right:8px;top:8px;background:rgba(17,24,39,.82);color:#fff;font-weight:700;font-size:15px;padding:4px 9px;border-radius:7px;pointer-events:none;font-variant-numeric:tabular-nums}
 .greadout:empty{display:none}
+/* add questions from a file */
+.addlist{max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.addrow{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:15px}
+.addrow:last-child{border-bottom:0}.addrow input{margin-top:3px;flex:none}.addrow .addtxt{flex:1}
+.addrow.dup{background:#f7f7f5;color:var(--muted)}

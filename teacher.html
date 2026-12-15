@@ -114,17 +114,59 @@ function delExam(x){U.openModal(function(b,c){b.appendChild(h('h2',null,'Delete 
   b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Cancel'),h('button',{class:'btn dangerfill',onclick:function(e){busy(e.target,'Deleting…');api('deleteExam',{code:x.code}).then(function(){c();loadExams();},function(er){c();fail(er);});}},'Delete forever')));});}
 
 /* ================= import ================= */
-function importExam(){U.pickFile('.json,application/json',false,function(f){if(!f[0])return;var r=new FileReader();r.onload=function(){
+/* reading a questions file (shared by "Import questions file" and "Add questions from a file") */
+function readQFile(cb){U.pickFile('.json,application/json',false,function(f){if(!f[0])return;var r=new FileReader();r.onload=function(){
   var d;try{d=JSON.parse(r.result);}catch(e){d=null;}
   var x=d&&(d.format==='exam-import-v1'||d.format==='exam-draft-v1')?d.exam:null;
   if(!x||!Array.isArray(x.questions)||!x.questions.length){U.alertBox('Not a questions file','Choose a file that ends in “.json” made for this exam website.');return;}
+  x.questions.forEach(normQ);cb(x);};r.readAsText(f[0]);});}
+function normQ(q){q.id=q.id||U.uid();q.text=q.text||'';q.image=q.image||'';if(q.type==='mc'||q.type==='tf')q.options=q.options||[];
+  if(q.type==='frq'||q.type==='mcset')(q.parts||[]).forEach(function(p,j){p.id=p.id||U.uid();p.label=p.label||String.fromCharCode(97+j);if(q.type==='mcset'){p.options=p.options||[];if(p.correct===undefined)p.correct=null;}});
+  if(q.type==='mcset'||q.type==='frq')q.points=frqTotal(q);}
+function noKeyCount(list){return list.reduce(function(t,q){return t+((q.type==='mc'||q.type==='tf')&&q.correct==null?1:0)+(q.type==='mcset'?(q.parts||[]).filter(function(p){return p.correct==null;}).length:0);},0);}
+/* same question = same type, wording, picture, choices and parts (ids and points don't matter) */
+function qSig(q){return JSON.stringify([q.type,String(q.text||'').trim().replace(/\s+/g,' '),(q.image||'').length,(q.image||'').slice(-60),(q.options||[]).map(function(o){return String(o).trim();}),
+  (q.parts||[]).map(function(p){return [String(p.text||'').trim().replace(/\s+/g,' '),(p.options||[]).map(function(o){return String(o).trim();})];})]);}
+var QTYPE={mc:'Multiple choice',tf:'True / False',sa:'Short answer',frq:'FRQ',mcset:'Multiple-choice set'};
+/* add some or all questions of a file to the exam being edited */
+function addFromFile(){readQFile(function(x){
+  var have={};exam.questions.forEach(function(q){have[qSig(q)]=1;});
+  var seen={},list=x.questions.map(function(q){var sg=qSig(q),dup=!!have[sg]||!!seen[sg];seen[sg]=1;return{q:q,dup:dup,on:!dup};});
+  var gl=(x.glossary||[]).filter(function(g){return g&&g.t&&g.d&&!(exam.glossary||[]).some(function(e){return e.t.toLowerCase()===String(g.t).toLowerCase();});});
+  U.openModal(function(box,close){
+    var addGl=h('input',{type:'checkbox',checked:true});
+    var btn=h('button',{class:'btn primary'}),cnt=function(){var n=list.filter(function(i){return i.on;}).length;btn.textContent='Add '+n+' question'+(n===1?'':'s');btn.disabled=!n;};
+    box.appendChild(h('h2',null,'Add questions from “'+(x.title||'file')+'”'));
+    var dups=list.filter(function(i){return i.dup;}).length;
+    box.appendChild(h('p',{class:'small muted',style:'margin-top:0'},'They are added at the end of this exam. Your exam’s title, time, classes and other settings stay the same.'+(dups?' '+dups+' question'+(dups===1?' is':'s are')+' already in this exam, so '+(dups===1?'it is':'they are')+' unticked.':'')));
+    var boxes=[];
+    box.appendChild(h('div',{class:'row',style:'margin:6px 0;justify-content:flex-start'},h('button',{class:'btn small',onclick:function(){list.forEach(function(i,k){i.on=true;boxes[k].checked=true;});cnt();}},'Select all'),
+      h('button',{class:'btn small',onclick:function(){list.forEach(function(i,k){i.on=false;boxes[k].checked=false;});cnt();}},'Select none'),
+      dups?h('button',{class:'btn small',onclick:function(){list.forEach(function(i,k){i.on=!i.dup;boxes[k].checked=i.on;});cnt();}},'Only new ones'):null));
+    var tb=h('div',{class:'addlist'});
+    list.forEach(function(i,k){var q=i.q,t=String(q.text||'').replace(/\s+/g,' ').trim()||(q.image?'(picture question)':'(no text)');
+      var cb=h('input',{type:'checkbox',checked:i.on,onchange:function(e){i.on=e.target.checked;cnt();}});boxes.push(cb);
+      tb.appendChild(h('label',{class:'addrow'+(i.dup?' dup':'')},cb,h('b',null,(k+1)+'.'),h('span',{class:'addtxt',dir:'auto'},t.length>140?t.slice(0,140)+'…':t),
+        h('span',{class:'small muted',style:'white-space:nowrap'},QTYPE[q.type]||q.type,q.type==='mcset'||q.type==='frq'?' · '+(q.parts||[]).length+' parts':'',' · '+(+q.points||0)+' pt'),
+        i.dup?h('span',{class:'badge'},'already in exam'):null,q.image?h('span',{title:'Has a picture'},'🖼'):null));});
+    box.appendChild(tb);
+    if(gl.length)box.appendChild(h('label',{class:'check',style:'margin-top:10px'},addGl,'Also add the file’s '+gl.length+' glossary term'+(gl.length===1?'':'s')+' that this exam does not have'));
+    btn.onclick=function(){var pick=list.filter(function(i){return i.on;}).map(function(i){return JSON.parse(JSON.stringify(i.q));});
+      var ids={};exam.questions.forEach(function(q){ids[q.id]=1;});
+      pick.forEach(function(q){if(ids[q.id])q.id=U.uid();ids[q.id]=1;});      // never two questions with the same id
+      var first=exam.questions.length;exam.questions=exam.questions.concat(pick);
+      if(gl.length&&addGl.checked)exam.glossary=(exam.glossary||[]).concat(gl.map(function(g){return{t:String(g.t),d:String(g.d)};})).slice(0,150);
+      close();ch();render();
+      setTimeout(function(){var c=document.querySelectorAll('.qcard')[first];if(c)c.scrollIntoView({block:'start'});},50);
+      var nk=noKeyCount(pick);U.alertBox('Added '+pick.length+' question'+(pick.length===1?'':'s'),'They are questions '+(first+1)+'–'+exam.questions.length+' of '+exam.questions.length+'. '+(nk?nk+' have no correct answer marked yet. ':'')+'Check them, then press “Save exam”.');};
+    cnt();box.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:close},'Cancel'),btn));
+  },{wide:true});});}
+function importExam(){readQFile(function(x){
   var base=newExam();delete x.code;
-  x.questions.forEach(function(q){q.id=q.id||U.uid();if(q.type==='frq'||q.type==='mcset')(q.parts||[]).forEach(function(p,j){p.id=p.id||U.uid();p.label=p.label||String.fromCharCode(97+j);if(q.type==='mcset'){p.options=p.options||[];if(p.correct===undefined)p.correct=null;}});if(q.type==='mcset')q.points=frqTotal(q);});
   exam=Object.assign(base,x,{access:x.access||base.access,classes:x.classes&&x.classes.length?x.classes:base.classes});
   dirty=true;go('edit');window.scrollTo(0,0);
-  var noKey=exam.questions.reduce(function(t,q){return t+((q.type==='mc'||q.type==='tf')&&q.correct==null?1:0)+(q.type==='mcset'?(q.parts||[]).filter(function(p){return p.correct==null;}).length:0);},0);
-  U.alertBox('Imported '+exam.questions.length+' questions','Check the questions and the answer key below'+(noKey?' ('+noKey+' have no correct answer marked yet)':'')+', choose who takes the exam and the time limit, then press “Save exam”.');
-};r.readAsText(f[0]);});}
+  var noKey=noKeyCount(exam.questions);
+  U.alertBox('Imported '+exam.questions.length+' questions','Check the questions and the answer key below'+(noKey?' ('+noKey+' have no correct answer marked yet)':'')+', choose who takes the exam and the time limit, then press “Save exam”.');});}
 
 /* ================= editor ================= */
 function newExam(){return{title:'Biology Midterm',instructions:'',minutes:60,warnings:0,shuffleQ:false,shuffleO:false,calc:true,formulas:'ap',formulaImage:'',access:classList().length?'roster':'open',classes:classList().slice(0,1),questions:[]};}
@@ -180,7 +222,7 @@ function editView(){
   if(!exam.questions.length)w.appendChild(h('div',{class:'card empty'},'No questions yet. Add one below, or use “Paste many questions” to add a whole list at once.'));
   exam.questions.forEach(function(q,i){w.appendChild(qCard(q,i));});
   w.appendChild(h('div',{class:'addbar'},h('span',{class:'muted',style:'align-self:center'},'Add a question:'),
-    h('button',{class:'btn',onclick:function(){add('mc');}},'+ Multiple choice'),h('button',{class:'btn',onclick:function(){add('mcset');}},'+ Multiple-choice set'),h('button',{class:'btn',onclick:function(){add('tf');}},'+ True / False'),h('button',{class:'btn',onclick:function(){add('sa');}},'+ Short answer'),h('button',{class:'btn',onclick:function(){add('frq');}},'+ Free response (FRQ)')));
+    h('button',{class:'btn',onclick:function(){add('mc');}},'+ Multiple choice'),h('button',{class:'btn',onclick:function(){add('mcset');}},'+ Multiple-choice set'),h('button',{class:'btn',onclick:function(){add('tf');}},'+ True / False'),h('button',{class:'btn',onclick:function(){add('sa');}},'+ Short answer'),h('button',{class:'btn',onclick:function(){add('frq');}},'+ Free response (FRQ)'),h('button',{class:'btn',onclick:addFromFile,title:'Add questions from an import or exported exam file to the end of this exam'},'+ Add questions from a file')));
   w.appendChild(h('div',{class:'actionbar'},h('button',{class:'btn',onclick:function(){leaveEdit(loadExams);}},'← Back to my exams'),h('span',{class:'spacer'}),
     h('span',{id:'draftnote',class:'small muted'},dirty?'Unsaved changes are kept on this computer':(exam.code?'Changes apply as soon as you save.':'')),
     h('button',{class:'btn big',onclick:function(){preview(exam);}},'👁 Preview as student'),h('button',{class:'btn primary big',onclick:saveExam},'Save exam')));
