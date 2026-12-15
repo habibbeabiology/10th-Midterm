@@ -330,7 +330,7 @@ function examScreen(){
     var box=h('div',{class:'frqpart'},h('div',{class:'frqlabel',dir:'auto'},h('b',null,'('+p.label+')'),gl(p.text),h('span',{class:'muted small'},'  · '+p.points+' pt'+(p.points==1?'':'s'))));
     if(p.mode==='textclado')box.appendChild(U.cladrawEditor&&p.cstyle!=='join'?U.cladrawEditor({data:cur.c,taxa:p.taxa,onChange:function(c){setPart(q,p,'c',c);}}):U.cladoEditor({data:cur.c,taxa:p.taxa,onChange:function(c){setPart(q,p,'c',c);}}));
     if(p.mode==='text'||p.mode==='both'||p.mode==='textclado')box.appendChild(h('textarea',{class:'sa',dir:'auto',maxlength:'4000',style:'min-height:120px',placeholder:'Type your answer to ('+p.label+') here…',value:cur.t||'',oninput:function(e){setPart(q,p,'t',e.target.value);}}));
-    if(p.mode==='graph'||p.mode==='both')box.appendChild(U.graphEditor({data:cur.g,axes:p.axes,xLabel:p.xLabel,yLabel:p.yLabel,onChange:function(g){setPart(q,p,'g',g);}}));
+    if(p.mode==='graph'||p.mode==='both')box.appendChild(U.graphEditor(Object.assign(U.gcfg(p),{data:cur.g,onChange:function(g){setPart(q,p,'g',g);}})));
     if(p.mode==='clado')box.appendChild((p.cstyle==='join'?U.cladoEditor:U.cladrawEditor)({data:cur.c,taxa:p.taxa,onChange:function(c){setPart(q,p,'c',c);}}));
     m.appendChild(box);});}
   else if(q.type==='sa'){var ta=h('textarea',{class:'sa',dir:'auto',maxlength:'2000',placeholder:'Type your answer here…',value:L.answers[q.id]||'',oninput:function(e){setAnswer(q,e.target.value,true);}});m.appendChild(ta);setTimeout(function(){ta.focus();},30);}

@@ -49,7 +49,27 @@ var U={h:h,
    Data: {v:1, items:[ {t:'pen',c,p:[x,y,...]}, {t:'line',c,a:[x1,y1,x2,y2]}, {t:'pt',c,x,y},
                        {t:'bar',c,x1,y1,x2,y2}, {t:'txt',c,x,y,s} ]}   in a 1000 x 700 space */
 var GW=1000,GH=700,GSTEP=25,GCOL=['#111827','#1d4ed8','#c62828','#15803d'],GNAME=['Black','Blue','Red','Green'],NS='http://www.w3.org/2000/svg';
-var AX={x0:100,y0:620,x1:960,y1:40};   // where the teacher-provided axes are drawn
+var AX={x0:100,y0:600,x1:960,y1:40};   // where the axes are drawn (the origin sits on a grid line)
+/* axis numbers and titles: the teacher's settings (cfg) win; otherwise what the student typed (data.ax) */
+function axisSpec(cfg,ax){cfg=cfg||{};ax=ax||{};var num=function(v){return v===''||v==null||!isFinite(+v)?null:+v;};
+  var t={xs:num(cfg.xStart),xd:num(cfg.xStep),ys:num(cfg.yStart),yd:num(cfg.yStep)},st={xs:num(ax.xs),xd:num(ax.xd),ys:num(ax.ys),yd:num(ax.yd)};
+  var tx=t.xs!=null&&t.xd,ty=t.ys!=null&&t.yd,ev=+(cfg.ev||ax.ev||4)||4;
+  return{xl:cfg.xLabel||ax.xl||'',yl:cfg.yLabel||ax.yl||'',xs:tx?t.xs:st.xs,xd:tx?t.xd:st.xd,ys:ty?t.ys:st.ys,yd:ty?t.yd:st.yd,ev:Math.max(1,Math.min(8,ev)),
+    lockX:!!tx,lockY:!!ty,lockXL:!!cfg.xLabel,lockYL:!!cfg.yLabel,lockEv:!!(cfg.ev&&(tx||ty))};}
+function nfmt(v){v=Math.round(v*1e6)/1e6;return String(v);}
+/* value of a point on the graph, or null if that axis has no numbers */
+function axisVal(A,px,py){var st=A.ev*GSTEP;return{x:A.xs!=null&&A.xd?A.xs+(px-AX.x0)/st*A.xd:null,y:A.ys!=null&&A.yd?A.ys+(AX.y0-py)/st*A.yd:null};}
+function drawAxes(svg,data){var g=svg._ax;if(!g)return;while(g.firstChild)g.removeChild(g.firstChild);var cfg=svg._cfg||{};if(!cfg.axes)return;
+  var A=axisSpec(cfg,data&&data.ax),st=A.ev*GSTEP,k;
+  if(A.xs!=null&&A.xd)for(k=0;AX.x0+k*st<=AX.x1-20;k++){var x=AX.x0+k*st;g.appendChild(sv('line',{x1:x,y1:AX.y0,x2:x,y2:AX.y0+9,stroke:'#111827','stroke-width':2.5}));
+    g.appendChild(sv('text',{x:x,y:AX.y0+32,'text-anchor':'middle','font-size':20,fill:'#111827'},nfmt(A.xs+k*A.xd)));}
+  if(A.ys!=null&&A.yd)for(k=0;AX.y0-k*st>=AX.y1+20;k++){var y=AX.y0-k*st;g.appendChild(sv('line',{x1:AX.x0-9,y1:y,x2:AX.x0,y2:y,stroke:'#111827','stroke-width':2.5}));
+    g.appendChild(sv('text',{x:AX.x0-14,y:y+7,'text-anchor':'end','font-size':20,fill:'#111827'},nfmt(A.ys+k*A.yd)));}
+  if(A.xl)g.appendChild(sv('text',{x:(AX.x0+AX.x1)/2,y:GH-18,'text-anchor':'middle','font-size':24,'font-weight':700,fill:'#111827'},A.xl));
+  if(A.yl)g.appendChild(sv('text',{x:0,y:0,transform:'translate(28 '+((AX.y0+AX.y1)/2)+') rotate(-90)','text-anchor':'middle','font-size':24,'font-weight':700,fill:'#111827'},A.yl));}
+/* the graph settings of an FRQ part, for drawing */
+U.gcfg=function(p){p=p||{};return{axes:p.axes!==false,xLabel:p.xLabel||'',yLabel:p.yLabel||'',xStart:p.xStart,xStep:p.xStep,yStart:p.yStart,yStep:p.yStep,ev:p.ev};};
+U.axisSpec=axisSpec;U.axisVal=axisVal;
 function sv(tag,attrs,text){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(text!=null)e.textContent=text;return e;}
 function gnum(v,d){v=+v;return isFinite(v)?v:(d||0);}
 function graphBase(cfg){
@@ -63,8 +83,8 @@ function graphBase(cfg){
     a.appendChild(sv('line',{x1:AX.x0,y1:AX.y0,x2:AX.x1,y2:AX.y0}));a.appendChild(sv('line',{x1:AX.x0,y1:AX.y0,x2:AX.x0,y2:AX.y1}));
     a.appendChild(sv('path',{d:'M'+(AX.x1-14)+' '+(AX.y0-8)+' L'+AX.x1+' '+AX.y0+' L'+(AX.x1-14)+' '+(AX.y0+8)}));
     a.appendChild(sv('path',{d:'M'+(AX.x0-8)+' '+(AX.y1+14)+' L'+AX.x0+' '+AX.y1+' L'+(AX.x0+8)+' '+(AX.y1+14)}));svg.appendChild(a);
-    if(cfg.xLabel)svg.appendChild(sv('text',{x:(AX.x0+AX.x1)/2,y:GH-22,'text-anchor':'middle','font-size':24,'font-weight':700,fill:'#111827'},cfg.xLabel));
-    if(cfg.yLabel)svg.appendChild(sv('text',{x:0,y:0,transform:'translate(40 '+((AX.y0+AX.y1)/2)+') rotate(-90)','text-anchor':'middle','font-size':24,'font-weight':700,fill:'#111827'},cfg.yLabel));}
+}
+  svg._cfg=cfg||{};var ax=sv('g',{});svg.appendChild(ax);svg._ax=ax;
   var items=sv('g',{});svg.appendChild(items);svg._items=items;return svg;
 }
 function drawItem(it,i){var c=GCOL[it.c|0]||GCOL[0],e;
@@ -74,7 +94,7 @@ function drawItem(it,i){var c=GCOL[it.c|0]||GCOL[0],e;
   else if(it.t==='bar'){var x=Math.min(gnum(it.x1),gnum(it.x2)),y=Math.min(gnum(it.y1),gnum(it.y2));e=sv('rect',{x:x,y:y,width:Math.abs(gnum(it.x2)-gnum(it.x1)),height:Math.abs(gnum(it.y2)-gnum(it.y1)),fill:c,'fill-opacity':.28,stroke:c,'stroke-width':3});}
   else if(it.t==='txt'){e=sv('text',{x:gnum(it.x),y:gnum(it.y),'font-size':24,'font-weight':600,fill:c},String(it.s||'').slice(0,80));}
   if(e&&i!=null)e.setAttribute('data-i',i);return e;}
-function drawAll(svg,data){var g=svg._items;while(g.firstChild)g.removeChild(g.firstChild);((data&&data.items)||[]).forEach(function(it,i){var e=drawItem(it,i);if(e)g.appendChild(e);});}
+function drawAll(svg,data){drawAxes(svg,data);var g=svg._items;while(g.firstChild)g.removeChild(g.firstChild);((data&&data.items)||[]).forEach(function(it,i){var e=drawItem(it,i);if(e)g.appendChild(e);});}
 /* read-only picture (teacher's grading view) */
 U.graphView=function(data,cfg){var s=graphBase(cfg);drawAll(s,data);var w=h('div',{class:'gview'});w.appendChild(s);return w;};
 function segDist(px,py,x1,y1,x2,y2){var dx=x2-x1,dy=y2-y1,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((px-x1)*dx+(py-y1)*dy)/l)):0;var X=x1+t*dx-px,Y=y1+t*dy-py;return Math.sqrt(X*X+Y*Y);}
@@ -87,7 +107,7 @@ function itemDist(it,x,y){
   return 1e9;}
 /* editor: U.graphEditor({data, axes, xLabel, yLabel, onChange}) returns an element */
 U.graphEditor=function(opt){
-  var data={v:1,items:((opt.data&&opt.data.items)||[]).slice()},hist=[],tool='pt',color=0,snap=true,cur=null,drag=null,clearArmed=false;
+  var data={v:1,items:((opt.data&&opt.data.items)||[]).slice(),ax:Object.assign({},(opt.data&&opt.data.ax)||{})},hist=[],axOpen=false,tool='pt',color=0,snap=true,cur=null,drag=null,clearArmed=false;
   var svg=graphBase(opt),box=h('div',{class:'gbox'});box.appendChild(svg);
   var TOOLS=[['pt','● Point'],['line','╱ Line'],['bar','▮ Bar'],['pen','✎ Draw'],['txt','T Label'],['erase','⌫ Eraser']];
   var bar=h('div',{class:'gbar'});
@@ -96,6 +116,7 @@ U.graphEditor=function(opt){
     bar.appendChild(h('span',{class:'gsep'}));
     GCOL.forEach(function(c,i){bar.appendChild(h('button',{type:'button',class:'gcol'+(color===i?' on':''),title:GNAME[i],'aria-label':GNAME[i],style:'background:'+c,onclick:function(){color=i;btns();}}));});
     bar.appendChild(h('span',{class:'gsep'}));
+    if(opt.axes)bar.appendChild(h('button',{type:'button',class:'gbtn'+(axOpen?' on':''),title:'Add numbers and titles to the x- and y-axis',onclick:function(){axOpen=!axOpen;closeTxt();btns();axPanel();}},'🔢 Axes'));
     bar.appendChild(h('label',{class:'gsnap'},h('input',{type:'checkbox',checked:snap,onchange:function(e){snap=e.target.checked;}}),'Snap to grid'));
     bar.appendChild(h('button',{type:'button',class:'gbtn',disabled:!hist.length,onclick:undo},'↶ Undo'));
     bar.appendChild(h('button',{type:'button',class:'gbtn'+(clearArmed?' danger':''),disabled:!data.items.length,onclick:function(){if(!clearArmed){clearArmed=true;btns();setTimeout(function(){clearArmed=false;btns();},3000);return;}clearArmed=false;push();data.items=[];changed();}},clearArmed?'Click again to clear all':'Clear'));
@@ -103,7 +124,26 @@ U.graphEditor=function(opt){
   var hint=h('div',{class:'ghint'});
   function push(){hist.push(JSON.stringify(data.items));if(hist.length>60)hist.shift();}
   function undo(){if(!hist.length)return;data.items=JSON.parse(hist.pop());changed();}
-  function changed(){drawAll(svg,data);btns();if(opt.onChange)opt.onChange(data.items.length?{v:1,items:data.items}:null);}
+  function axHas(){var a=data.ax;return !!(a&&(a.xl||a.yl||a.xs!==''&&a.xs!=null||a.xd||a.ys!==''&&a.ys!=null||a.yd));}
+  function out(){var o={v:1,items:data.items};if(axHas())o.ax=data.ax;return (data.items.length||axHas())?o:null;}
+  function changed(){drawAll(svg,data);btns();if(opt.onChange)opt.onChange(out());}
+  /* axis numbers and titles typed by the student */
+  var axBox=h('div',{class:'gaxpanel',style:'display:none'});
+  function axPanel(){axBox.style.display=axOpen?'':'none';if(!axOpen)return;axBox.innerHTML='';var A=axisSpec(opt,data.ax),a=data.ax;
+    var t;function set(k,v){a[k]=v;clearTimeout(t);drawAll(svg,data);t=setTimeout(function(){if(opt.onChange)opt.onChange(out());},400);}
+    function inp(k,ph,w,lock,val,isNum){return lock?h('b',{class:'gaxfixed'},val===''||val==null?'—':String(val)):h('input',{type:isNum?'text':'text',inputmode:isNum?'decimal':null,dir:'auto',class:'gaxin',style:'width:'+w+'px',maxlength:isNum?'10':'50',placeholder:ph,value:a[k]==null?'':String(a[k]),
+      oninput:function(e){var v=e.target.value;if(isNum){v=v.replace(',','.').replace(/[^0-9.\-eE]/g,'');}set(k,v);}});}
+    function line(name,L,S,D,lockL,lockN,vl,vs,vd){return h('div',{class:'gaxrow'},h('b',{class:'gaxname'},name),
+      h('label',null,'Title ',inp(L,name==='x-axis'?'e.g. Temperature (°C)':'e.g. Rate (bubbles/min)',230,lockL,vl,false)),
+      h('label',null,'Start at ',inp(S,'0',70,lockN,vs,true)),h('label',null,'Count by ',inp(D,'e.g. 10',80,lockN,vd,true)));}
+    axBox.appendChild(line('x-axis','xl','xs','xd',A.lockXL,A.lockX,A.xl,A.xs,A.xd));
+    axBox.appendChild(line('y-axis','yl','ys','yd',A.lockYL,A.lockY,A.yl,A.ys,A.yd));
+    var evSel=h('select',{class:'gaxin',disabled:A.lockEv||null,onchange:function(e){set('ev',+e.target.value);}},[1,2,4,5].map(function(n){return h('option',{value:String(n)},n+' small square'+(n>1?'s':''));}));evSel.value=String(A.ev);
+    axBox.appendChild(h('div',{class:'gaxrow'},h('b',{class:'gaxname'},''),h('label',null,'One number every ',evSel),h('span',{class:'small muted'},'Numbers go on the grid lines along each axis. Leave a box empty to remove it.')));}
+  var readout=h('div',{class:'greadout'});
+  function showVal(p){var A=axisSpec(opt,data.ax),q=snap?S(p):p,v=axisVal(A,q.x,q.y);if(!opt.axes||(v.x==null&&v.y==null)){readout.textContent='';return;}
+    readout.textContent=(v.x!=null?'x = '+nfmt(Math.round(v.x*1000)/1000):'')+(v.x!=null&&v.y!=null?'   ':'')+(v.y!=null?'y = '+nfmt(Math.round(v.y*1000)/1000):'');}
+  svg.addEventListener('pointerleave',function(){readout.textContent='';});
   function P(e){var r=svg.getBoundingClientRect();var x=(e.clientX-r.left)/r.width*GW,y=(e.clientY-r.top)/r.height*GH;x=Math.max(0,Math.min(GW,x));y=Math.max(0,Math.min(GH,y));return{x:Math.round(x),y:Math.round(y)};}
   function S(p){return snap?{x:Math.round(p.x/GSTEP)*GSTEP,y:Math.round(p.y/GSTEP)*GSTEP}:p;}
   var txtBox=null;
@@ -121,7 +161,7 @@ U.graphEditor=function(opt){
     if(tool==='pen'){drag={t:'pen',c:color,p:[p.x,p.y]};}
     else{var q2=S(p);drag=tool==='line'?{t:'line',c:color,a:[q2.x,q2.y,q2.x,q2.y]}:{t:'bar',c:color,x1:q2.x,y1:q2.y,x2:q2.x,y2:q2.y};}
     cur=drawItem(drag);svg._items.appendChild(cur);});
-  svg.addEventListener('pointermove',function(e){if(!drag)return;var p=P(e);
+  svg.addEventListener('pointermove',function(e){var p=P(e);showVal(p);if(!drag)return;
     if(drag.t==='erase'){eraseAt(p);return;}
     if(drag.t==='pen'){var n=drag.p.length;if(Math.hypot(p.x-drag.p[n-2],p.y-drag.p[n-1])>=5&&n<800)drag.p.push(p.x,p.y);}
     else{var q=S(p);if(drag.t==='line'){drag.a[2]=q.x;drag.a[3]=q.y;}else{drag.x2=q.x;drag.y2=q.y;}}
@@ -131,8 +171,8 @@ U.graphEditor=function(opt){
     var ok=d.t==='pen'?d.p.length>=4:d.t==='line'?Math.hypot(d.a[2]-d.a[0],d.a[3]-d.a[1])>=8:(Math.abs(d.x2-d.x1)>=8&&Math.abs(d.y2-d.y1)>=8);
     if(ok){push();data.items.push(d);if(data.items.length>400)data.items.shift();changed();}}
   svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
-  drawAll(svg,data);btns();
-  return h('div',{class:'gtool'},bar,hint,box);
+  drawAll(svg,data);btns();box.appendChild(readout);
+  return h('div',{class:'gtool'},bar,axBox,hint,box);
 };
 
 /* ---------------- Cladogram builder ----------------

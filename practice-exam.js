@@ -72,11 +72,11 @@ window.PRACTICE_EXAM={
      text:'Type a short answer (one sentence).\n\nGive one reason an enzyme can become denatured.',
      example:'A high temperature (or a pH far from the optimum) changes the enzyme’s shape, so the substrate no longer fits the active site.'},
     {id:'p8',type:'frq',points:4,
-     tip:'Graph tools: ● Point = click to place a data point. ╱ Line = drag to draw a straight line. ▮ Bar = drag up from the x-axis. ✎ Draw = free drawing. T Label = click and type. ⌫ Eraser = click something to remove it.',
+     tip:'Graph tools: 🔢 Axes = add numbers to the x- and y-axis (start at, count by) and axis titles; while you point at the graph, the top corner shows the x and y value. ● Point = click to place a data point. ╱ Line = drag to draw a straight line. ▮ Bar = drag up from the x-axis. ✎ Draw = free drawing. T Label = click and type. ⌫ Eraser = click something to remove it.',
      text:'Students measured how fast an enzyme made oxygen bubbles at different temperatures.\n\nTemperature (°C):  10   20   30   40   50\nBubbles per minute:  4    9   15   11    3',
      parts:[
        {id:'a',label:'a',points:2,mode:'graph',axes:true,xLabel:'Temperature (°C)',yLabel:'Bubbles per minute',
-        text:'Plot the five data points with ● Point. Then connect them with ╱ Line. Use T Label to write a title.',
+        text:'Press 🔢 Axes and number the axes: x starts at 0 and counts by 10; y starts at 0 and counts by 2; one number every 2 small squares. Then plot the five data points with ● Point (the value shows in the top corner), connect them with ╱ Line, and use T Label to write a title.',
         example:'Five points at (10, 4), (20, 9), (30, 15), (40, 11), (50, 3), joined by straight lines. The graph goes up to a peak at 30 °C, then down.'},
        {id:'b',label:'b',points:2,mode:'text',
         text:'Describe the trend in the data, and say at which temperature the enzyme works best.',

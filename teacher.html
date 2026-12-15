@@ -255,8 +255,13 @@ function qCard(q,i){
           h('label',{class:'check'},h('input',{type:'checkbox',checked:p.axes!==false,onchange:function(e){p.axes=e.target.checked;ch();redraw();}}),'Draw x and y axes for students'),
           p.axes!==false?h('input',{type:'text',dir:'auto',style:'width:200px',value:p.xLabel||'',placeholder:'x-axis label (optional)',oninput:function(e){p.xLabel=e.target.value;ch();}}):null,
           p.axes!==false?h('input',{type:'text',dir:'auto',style:'width:200px',value:p.yLabel||'',placeholder:'y-axis label (optional)',oninput:function(e){p.yLabel=e.target.value;ch();}}):null));
-        card.appendChild(h('div',{class:'small muted',style:'margin-top:6px'},'Students get graph paper with tools for points, lines, bars, free drawing and text labels. Leave axis labels empty if students must label the axes themselves.'));
-        card.appendChild(h('button',{class:'btn small',style:'margin-top:8px',onclick:function(){U.openModal(function(b,c){b.appendChild(h('h2',null,'What students will see'));b.appendChild(U.graphEditor({axes:p.axes!==false,xLabel:p.xLabel,yLabel:p.yLabel}));b.appendChild(h('div',{class:'row'},h('button',{class:'btn primary',onclick:c},'Close')));},{wide:true});}},'Try the graph tool'));
+        if(p.axes!==false){var nb=function(k,ph){return h('input',{type:'text',inputmode:'decimal',style:'width:80px',value:p[k]==null?'':String(p[k]),placeholder:ph,oninput:function(e){var v=e.target.value.replace(',','.').trim();if(v===''||!isFinite(+v))delete p[k];else p[k]=+v;ch();}});};
+          var evs=h('select',{style:'width:auto',onchange:function(e){p.ev=+e.target.value;ch();}},[1,2,4,5].map(function(n){return h('option',{value:String(n)},'every '+n+' small square'+(n>1?'s':''));}));evs.value=String(p.ev||4);
+          card.appendChild(h('div',{class:'row',style:'margin-top:8px;gap:8px'},h('span',{class:'small'},'Axis numbers (optional):'),
+            h('span',{class:'small'},'x starts at'),nb('xStart','0'),h('span',{class:'small'},'counts by'),nb('xStep','10'),
+            h('span',{class:'small'},'· y starts at'),nb('yStart','0'),h('span',{class:'small'},'counts by'),nb('yStep','5'),evs));}
+        card.appendChild(h('div',{class:'small muted',style:'margin-top:6px'},'Students get graph paper with tools for points, lines, bars, free drawing and text labels. With axes drawn, students can also add their own axis titles and numbers with 🔢 Axes. Leave the labels and numbers empty if students must choose the scale themselves (an AP skill); anything you fill in here is fixed for students.'));
+        card.appendChild(h('button',{class:'btn small',style:'margin-top:8px',onclick:function(){U.openModal(function(b,c){b.appendChild(h('h2',null,'What students will see'));b.appendChild(U.graphEditor(U.gcfg(p)));b.appendChild(h('div',{class:'row'},h('button',{class:'btn primary',onclick:c},'Close')));},{wide:true});}},'Try the graph tool'));
       }
       pw.appendChild(card);});
     if(q.parts.length<10)pw.appendChild(h('button',{class:'btn small',onclick:function(){q.parts.push(newPart(q.parts.length));relabel(q);ch();redraw();}},'+ Add part'));
@@ -487,7 +492,7 @@ function doPrint(ex,withKey){
       h('div',{class:'popts'},p.options.map(function(o,j){var im=p.optImages&&p.optImages[j];return h('div',{class:'popt'},h('b',null,'('+letter(j)+') '),o?h('span',{class:'ptext'},o):null,im?h('img',{src:im,class:'poptimg'}):null);}))));});
     if(q.type==='frq')(q.parts||[]).forEach(function(p){var pd=h('div',{class:'ppart'},h('div',null,h('b',null,'('+p.label+') '),h('span',{class:'ptext'},p.text),' ('+p.points+' pt)'));
       if(p.mode==='clado'||p.mode==='textclado')pd.appendChild(h('div',{class:'pbox'},(p.taxa&&p.taxa.length)?'Organisms: '+p.taxa.join(' · '):''));
-      if(p.mode==='graph'||p.mode==='both')pd.appendChild(h('div',{class:'pgraph'},U.graphView({items:[]},{axes:p.axes!==false,xLabel:p.xLabel,yLabel:p.yLabel})));
+      if(p.mode==='graph'||p.mode==='both')pd.appendChild(h('div',{class:'pgraph'},U.graphView({items:[]},U.gcfg(p))));
       if(p.mode==='text'||p.mode==='both'||p.mode==='textclado')pd.appendChild(lines(6));
       box.appendChild(pd);});
     doc.appendChild(box);});
@@ -644,7 +649,7 @@ function detail(a){
         var pr=h('div',{style:'margin:10px 0 6px 14px'},h('div',null,h('b',null,'('+pt.label+') '),h('span',{dir:'auto'},pt.text),h('span',{class:'muted small'},'  ('+pt.points+' pt)')));
         if(isText(pt))pr.appendChild(h('div',{dir:'auto',style:'white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0'},r.t&&String(r.t).trim()?r.t:'— no written answer —'));
         if(isClado(pt))pr.appendChild(U.cladoHas(r.c)?U.anyCladoView(r.c):h('div',{class:'muted small'},'— no cladogram —'));
-        if(isGraph(pt))pr.appendChild(r.g&&r.g.items&&r.g.items.length?U.graphView(r.g,{axes:pt.axes!==false,xLabel:pt.xLabel,yLabel:pt.yLabel}):h('div',{class:'muted small'},'— no graph —'));
+        if(isGraph(pt))pr.appendChild(r.g&&r.g.items&&r.g.items.length?U.graphView(r.g,U.gcfg(pt)):h('div',{class:'muted small'},'— no graph —'));
         var nb=noteBox(a,key,pt.points);if(nb)pr.appendChild(nb);
         pr.appendChild(h('label',{class:'row small',style:'gap:6px'},'Points:',h('input',{type:'number',min:'0',max:String(pt.points),step:'0.5',style:'width:90px',value:a.sa[key]!=null?a.sa[key]:'',
           onchange:function(e){var o={};o[key]=e.target.value===''?null:e.target.value;update(a,{sa:o});}}),' / '+pt.points));
@@ -713,7 +718,7 @@ function gradeView(){
     card.appendChild(h('div',{class:'row'},h('b',{dir:'auto'},a.name),h('span',{class:'small muted'},a.cls||''),a.status==='kicked'&&!a.forgiven?h('span',{class:'badge bad'},'Left window — FAIL'):null));
     var any=false;
     if(r.t&&String(r.t).trim()){any=true;card.appendChild(h('div',{dir:'auto',class:'gans'},String(r.t)));}
-    if(r.g&&r.g.items&&r.g.items.length){any=true;card.appendChild(U.graphView(r.g,{axes:x.p&&x.p.axes!==false,xLabel:x.p&&x.p.xLabel,yLabel:x.p&&x.p.yLabel}));}
+    if(r.g&&r.g.items&&r.g.items.length){any=true;card.appendChild(U.graphView(r.g,U.gcfg(x.p)));}
     if(U.cladoHas(r.c)){any=true;card.appendChild(U.anyCladoView(r.c));}
     if(!any)card.appendChild(h('div',{class:'muted'},'— no answer —'));
     var nb=noteBox(a,x.key,x.points);if(nb)card.appendChild(nb);
@@ -735,12 +740,15 @@ function partsOf(ex){var out=[];ex.questions.forEach(function(q,i){
   if(q.type==='frq')(q.parts||[]).forEach(function(p){out.push({key:q.id+'.'+p.id,q:q,p:p,qn:i+1,label:'Q'+(i+1)+'('+p.label+')',text:p.text,points:+p.points||0,rubric:p.rubric||'',mode:p.mode||'text'});});});return out;}
 function cladoText(c){if(c&&c.kind==='cladraw')return U.cladrawText(c);if(!c||!c.top||!c.top.length)return '';function f(id){var t=(c.traits&&c.traits[id]||[]);var s=c.kids&&c.kids[id]?'('+c.kids[id].map(f).join(', ')+')':(c.names&&c.names[id]||'?');return s+(t.length?' [trait on this branch: '+t.join('; ')+']':'');}
   return c.top.length===1?f(c.top[0]):'NOT FULLY JOINED: '+c.top.map(f).join(' | ');}
-function graphText(g,pt){if(!g||!g.items||!g.items.length)return '';var C=['black','blue','red','green'];
+function graphText(g,pt){if(!g||!g.items||!g.items.length)return '';var C=['black','blue','red','green'],ax=pt&&pt.axes!==false,A=U.axisSpec(U.gcfg(pt),g.ax);
   function X(x){return Math.round(x);}
-  return (pt&&pt.axes!==false?'Axes drawn for the student (origin at x=100,y=620 on a 1000×700 grid; y grows downward). ':'Blank grid paper (1000×700, y grows downward). ')+
-    g.items.map(function(it){var c=C[it.c|0]||'black';
-      if(it.t==='pt')return c+' point at ('+X(it.x)+','+X(it.y)+')';if(it.t==='line')return c+' line ('+X(it.a[0])+','+X(it.a[1])+')→('+X(it.a[2])+','+X(it.a[3])+')';
-      if(it.t==='bar')return c+' bar x '+X(Math.min(it.x1,it.x2))+'–'+X(Math.max(it.x1,it.x2))+', top y '+X(Math.min(it.y1,it.y2))+', bottom y '+X(Math.max(it.y1,it.y2));
+  function val(px,py){if(!ax)return '';var v=U.axisVal(A,px,py);var r=[];if(v.x!=null)r.push('x='+(Math.round(v.x*100)/100));if(v.y!=null)r.push('y='+(Math.round(v.y*100)/100));return r.length?' [graph value '+r.join(', ')+']':'';}
+  var head=ax?'Axes drawn (origin at x=100,y=600 on a 1000×700 grid; y grows downward). x-axis title: '+(A.xl?'"'+A.xl+'"':'none')+(A.xd?', numbers start '+A.xs+' and count by '+A.xd:', no numbers')+
+      '. y-axis title: '+(A.yl?'"'+A.yl+'"':'none')+(A.yd?', numbers start '+A.ys+' and count by '+A.yd:', no numbers')+' (one number every '+A.ev*25+' px; '+(A.lockX||A.lockY||A.lockXL||A.lockYL?'some given by the teacher':'chosen by the student')+'). '
+    :'Blank grid paper (1000×700, y grows downward). ';
+  return head+g.items.map(function(it){var c=C[it.c|0]||'black';
+      if(it.t==='pt')return c+' point at ('+X(it.x)+','+X(it.y)+')'+val(it.x,it.y);if(it.t==='line')return c+' line ('+X(it.a[0])+','+X(it.a[1])+')'+val(it.a[0],it.a[1])+'→('+X(it.a[2])+','+X(it.a[3])+')'+val(it.a[2],it.a[3]);
+      if(it.t==='bar')return c+' bar x '+X(Math.min(it.x1,it.x2))+'–'+X(Math.max(it.x1,it.x2))+', top y '+X(Math.min(it.y1,it.y2))+val((it.x1+it.x2)/2,Math.min(it.y1,it.y2))+', bottom y '+X(Math.max(it.y1,it.y2));
       if(it.t==='txt')return c+' label "'+it.s+'" at ('+X(it.x)+','+X(it.y)+')';if(it.t==='pen')return c+' freehand stroke ('+Math.round(it.p.length/2)+' points)';return '';}).join('; ');}
 function exportFRQ(e){
   U.openModal(function(box,close){
@@ -765,7 +773,7 @@ function exportFRQ(e){
             if(x.q.type==='sa'){o.written=ans&&String(ans).trim()?String(ans):'';}
             else{var A=ans&&typeof ans==='object'?ans[x.p.id]||{}:{};
               if(A.t&&String(A.t).trim())o.written=String(A.t);
-              if(A.g&&A.g.items&&A.g.items.length){o.graph_description=graphText(A.g,x.p);o.graph_svg=U.graphView(A.g,{axes:x.p.axes!==false,xLabel:x.p.xLabel,yLabel:x.p.yLabel}).querySelector('svg').outerHTML;}
+              if(A.g&&A.g.items&&A.g.items.length){o.graph_description=graphText(A.g,x.p);o.graph_svg=U.graphView(A.g,U.gcfg(x.p)).querySelector('svg').outerHTML;}
               if(U.cladoHas(A.c)){o.cladogram_text=cladoText(A.c);o.cladogram_svg=U.anyCladoView(A.c).querySelector('svg').outerHTML;}}
             if(!o.written&&!o.graph_description&&!o.cladogram_text)o.blank=true;
             r.answers[x.key]=o;});return r;});
