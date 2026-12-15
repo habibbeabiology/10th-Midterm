@@ -35,7 +35,7 @@ window.PRACTICE_EXAM={
   ],
   questions:[
     {id:'p1',type:'mc',points:1,
-     tip:'Try these: ✕ next to a choice crosses it out (click ↺ to undo). ⚑ Mark for review puts a red corner on the question number so you can come back later. A− / A+ at the top make the text smaller or bigger.',
+     tip:'Try these: ✕ next to a choice crosses it out (click ↺ to undo). ⚑ Mark for review puts a red corner on the question number so you can come back later. A− / A+ at the top make the text smaller or bigger. The time is hidden: point at ⏱ Time at the top to see it, or click it to keep it showing.',
      text:'Cross out two wrong answers with ✕, mark this question for review with ⚑, and then choose the best answer.\n\nWhich of these is an enzyme?',
      options:['Glucose','Catalase','Water','Oxygen gas'],correct:1,
      explain:'Catalase is an enzyme (a protein). It breaks down hydrogen peroxide, like in our catalase lab.'},

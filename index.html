@@ -111,9 +111,16 @@ function practiceLeft(reason){var now=Date.now();if(warnOpen||now-lastV<1500)ret
     box.appendChild(h('button',{class:'btn primary big',onclick:function(){enterFS().catch(function(){}).then(function(){warnOpen=false;close();lastV=Date.now()-1200;});}},'Back to the practice'));
   },{solid:true});}
 
+/* ---------- timer: hidden until the student points at it or clicks it ---------- */
+function timerBtn(){var shown=!!(L&&L.showTimer),left=L.deadline-U.now();
+  return h('button',{id:'timer',type:'button',class:'timer hid'+(shown?' shown':'')+(left<5*60000?' low':''),'aria-pressed':shown?'true':'false',
+      title:shown?'Click to hide the time':'Point here or click to see the time left',
+      onclick:function(e){var b=e.currentTarget;L.showTimer=!L.showTimer;save();b.classList.toggle('shown',L.showTimer);b.setAttribute('aria-pressed',L.showTimer?'true':'false');b.title=L.showTimer?'Click to hide the time':'Point here or click to see the time left';}},
+    h('span',{class:'tlabel'},'⏱ Time'),h('span',{class:'tval'},'⏱ '+U.fmtLeft(left)));}
+
 /* ---------- timer ---------- */
 function startTimer(){clearInterval(timerId);var n=0;timerId=setInterval(function(){if(!L||L.phase!=='exam'&&L.phase!=='paused'){clearInterval(timerId);return;}
-  var left=L.deadline-U.now();var t=document.getElementById('timer');if(t){t.textContent='⏱ '+U.fmtLeft(left);t.className='timer'+(left<5*60000?' low':'');}
+  var left=L.deadline-U.now();var t=document.getElementById('timer');if(t){var tv=t.querySelector('.tval');if(tv){tv.textContent='⏱ '+U.fmtLeft(left);t.classList.toggle('low',left<5*60000);}else t.textContent=U.fmtLeft(left);}
   if(L.phase==='exam'){L.lastTick=U.now();if(++n%10===0)save();}   // remembers when the computer was last on
   if(L.phase==='exam'){[10,5].forEach(function(mn){var k='w'+mn;if(L[k]==null)L[k]=left<mn*60000;if(!L[k]&&left<mn*60000&&left>0){L[k]=true;save();toast('⏰ '+mn+' minutes left. Check your answers.');}});}
   if(left<=0&&L.phase==='exam')finish('timeup');},500);}
@@ -290,7 +297,7 @@ function examScreen(){
     E.calc!==false?h('button',{class:'toolbtn'+(calcP?' on':''),onclick:toggleCalc},'🖩 Calculator'):null,
     E.formulas&&E.formulas!=='none'?h('button',{class:'toolbtn'+(formP?' on':''),onclick:toggleForm},'📄 Formula sheet'):null,
     h('span',{class:'fsbtns'},h('button',{class:'toolbtn',title:'Smaller text','aria-label':'Smaller text',onclick:function(){textSize(-1);}},'A−'),h('button',{class:'toolbtn',title:'Bigger text','aria-label':'Bigger text',onclick:function(){textSize(1);}},'A+')),
-    h('span',{class:'muted',id:'anscount'},'Answered '+answered()+' / '+n),h('span',{id:'timer',class:'timer'+(L.deadline-U.now()<5*60000?' low':'')},'⏱ '+U.fmtLeft(L.deadline-U.now())),
+    h('span',{class:'muted',id:'anscount'},'Answered '+answered()+' / '+n),timerBtn(),
     h('button',{class:'btn primary',onclick:submitModal},'Submit exam')));
   var m=h('div',{class:'exam-main'});
   if(L.practice)wrap.insertBefore(h('div',{class:'previewbar practice'},'🎓 PRACTICE — nothing is saved or graded. Try every tool!'),wrap.firstChild);
