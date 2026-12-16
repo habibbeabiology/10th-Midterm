@@ -289,3 +289,13 @@ button.timer.hid:not(.shown):not(:hover){background:var(--bg);color:inherit}
 .addrow{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:15px}
 .addrow:last-child{border-bottom:0}.addrow input{margin-top:3px;flex:none}.addrow .addtxt{flex:1}
 .addrow.dup{background:#f7f7f5;color:var(--muted)}
+/* scores page + release */
+.scorecard h1{margin-bottom:4px}
+.bigscore{text-align:center;margin:14px 0 6px}.bigscore b{font-size:56px;color:var(--acc)}.bigscore span{font-size:28px;color:var(--muted)}.bigscore .pct{font-size:20px;font-weight:700;margin-top:2px}
+.scorelist{border:1px solid var(--line);border-radius:10px;overflow:hidden;text-align:left}
+.scorerow{padding:10px 14px;border-bottom:1px solid var(--line)}.scorerow:last-child{border-bottom:0}
+.scorepart{margin:6px 0 0 14px;padding-top:6px;border-top:1px dashed var(--line);font-size:14px}
+.pininput{font-size:24px;letter-spacing:6px;text-align:center}
+.relbox .row{align-items:center}
+.pinkeep{font-size:12px;margin-top:6px;padding-top:6px;border-top:1px dashed #999;font-weight:700}
+.relbox select{width:auto!important;flex:0 0 auto;max-width:360px;padding:6px 10px;font-size:15px}

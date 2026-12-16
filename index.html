@@ -226,6 +226,7 @@ function codeScreen(){
   return h('div',{class:'start'},h('div',{class:'card',style:'text-align:center'},h('h1',null,'Online Exam'),h('p',{class:'muted'},'Type the exam code your teacher gives you.'),
     h('div',{style:'max-width:320px;margin:20px auto'},inp),msg,btn,
     h('p',{class:'small muted',style:'margin-top:26px'},'Power or internet cut during the exam? Open this page again and type the same code and the same name. Your answers are saved. Your teacher will give you a rejoin code to continue.'),
+    h('p',{style:'margin-top:14px'},h('a',{href:'scores.html'},'📊 See my score from an earlier exam →')),
     U.serverUrl()?null:h('p',{class:'small',style:'color:var(--bad);margin-top:20px'},'Setup not finished: the server address is missing in config.js.')));
 }
 function startScreen(){
@@ -397,7 +398,10 @@ function practiceDone(){var good=0,mcN=0,list=h('div');
       h('div',{class:'row',style:'justify-content:center'},h('button',{class:'btn primary big',onclick:function(){location.reload();}},'Practice again'),h('a',{class:'btn big',href:'practice.html'},'Back to the guide'))),
     h('h2',null,'Check your answers'),list);}
 function doneScreen(){if(L.practice)return practiceDone();return h('div',{class:'endscreen done'},h('div',{class:'box'},h('div',{class:'bigicon'},'✅'),h('h1',null,L.status==='timeup'?'Time is up':'Exam submitted'),
-  h('p',null,'Thank you, '+L.name+'. Your answers were sent to your teacher.'),h('p',null,'You may raise your hand now.'),
+  h('p',null,'Thank you, '+L.name+'. Your answers were sent to your teacher.'),
+  E&&E.access==='roster'&&!L.preview?h('p',null,'Your teacher will check the exams and then release the scores. To see your score later, open ',h('b',null,location.href.replace(/[?#].*$/,'').replace(/index\.html$/i,'')+'scores.html'),' and use the same PIN. Keep your PIN card!'):
+    h('p',null,'Your teacher will tell you your score after checking the exams.'),
+  h('p',null,'You may raise your hand now.'),
   L.preview?h('button',{class:'btn',style:'margin-top:30px',onclick:function(){window.close();}},'Close preview'):h('button',{class:'btn',style:'margin-top:30px',onclick:function(){clearLocal();render();}},'Finish (next student)')));}
 
 /* ---------- boot ---------- */

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>See my score</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"><div class="start"><div class="card">Loading…</div></div></div>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+/* Students see their score here, with the same PIN they used for the exam, once the teacher releases the scores. */
+(function(){
+'use strict';
+var h=U.h,app=U.app();
+function screen(){var a=[].slice.call(arguments);app.innerHTML='';app.appendChild(h('div',{class:'start'},h('div',{class:'card scorecard'},a)));}
+function codeScreen(err,val){
+  var inp=h('input',{class:'codeinput',maxlength:'8',autocomplete:'off',placeholder:'EXAM CODE',value:val||'',oninput:function(){inp.value=inp.value.toUpperCase();}});
+  var go=h('button',{class:'btn primary big',onclick:next},'Continue');
+  inp.addEventListener('keydown',function(e){if(e.key==='Enter')next();});
+  function next(){var c=inp.value.trim().toUpperCase();if(!c)return;go.disabled=true;go.textContent='Checking…';
+    U.api('scoreInfo',{code:c}).then(function(j){if(j.noPin){screen(h('div',{class:'bigicon'},'ℹ️'),h('h1',null,j.title),h('p',null,'This exam does not use PINs, so scores are not shown here. Ask your teacher for your score.'),back());return;}pinScreen(c,j);},
+      function(e){codeScreen(e.message,c);});}
+  screen(h('div',{class:'bigicon'},'📊'),h('h1',null,'See my score'),
+    h('p',null,'Type the exam code, then choose your name and type your PIN (the same PIN you used to enter the exam).'),
+    inp,err?h('p',{class:'wrong'},err):null,go,
+    h('p',{class:'small muted',style:'margin-top:18px'},'Scores appear here only after your teacher has checked the exams and released them.'));
+  setTimeout(function(){inp.focus();},50);}
+function back(){return h('p',{style:'margin-top:18px'},h('a',{href:'scores.html'},'← Another exam'));}
+function pinScreen(code,info,err,keep){
+  keep=keep||{};var classes=info.classes||[];
+  var clsSel=h('select'),nameSel=h('select'),pin=h('input',{type:'password',inputmode:'numeric',maxlength:'8',autocomplete:'off',placeholder:'PIN',class:'pininput'});
+  if(classes.length!==1)clsSel.appendChild(h('option',{value:''},'— choose your class —'));
+  classes.forEach(function(c,i){clsSel.appendChild(h('option',{value:String(i)},c.name));});
+  function names(){nameSel.innerHTML='';var c=classes[+clsSel.value];nameSel.appendChild(h('option',{value:''},'— choose your name —'));
+    if(c&&clsSel.value!=='')c.students.slice().sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(st){nameSel.appendChild(h('option',{value:st.id,dir:'auto'},st.name));});}
+  clsSel.onchange=names;if(keep.cls!=null)clsSel.value=keep.cls;names();if(keep.sid)nameSel.value=keep.sid;
+  var go=h('button',{class:'btn primary big',onclick:look},'See my score');
+  pin.addEventListener('keydown',function(e){if(e.key==='Enter')look();});
+  function look(){if(!nameSel.value){pinScreen(code,info,'Choose your class and your name.',{cls:clsSel.value});return;}
+    if(!pin.value.trim()){pin.focus();return;}
+    go.disabled=true;go.textContent='Checking…';
+    U.api('myScore',{code:code,sid:nameSel.value,pin:pin.value}).then(function(j){result(code,j);},function(e){pinScreen(code,info,e.message,{cls:clsSel.value,sid:nameSel.value});});}
+  screen(h('h1',null,info.title),h('p',{class:'muted'},'Exam code '+code),
+    U.field('Class',clsSel),U.field('Your name',nameSel),U.field('Your PIN',pin),err?h('p',{class:'wrong'},err):null,go,back());
+  setTimeout(function(){(nameSel.value?pin:clsSel).focus();},50);}
+function fmt(v){return v==null?'':String(Math.round(v*100)/100);}
+function result(code,j){
+  if(j.none){screen(h('div',{class:'bigicon'},'🔍'),h('h1',null,j.title),h('p',null,j.name+', there is no exam result for you in this exam.'),h('p',{class:'small muted'},'If you took this exam, ask your teacher.'),back());return;}
+  if(j.notFinished){screen(h('div',{class:'bigicon'},'⏳'),h('h1',null,j.title),h('p',null,j.name+', your exam is not finished yet.'),back());return;}
+  if(!j.released){screen(h('div',{class:'bigicon'},'🔒'),h('h1',null,j.title),h('p',null,j.name+', your teacher has not released your score yet.'),
+    h('p',{class:'small muted'},'Your teacher is checking the exams. Try again later with the same PIN.'),back());return;}
+  var pct=j.max?Math.round(j.total/j.max*1000)/10:0;
+  var parts=[h('h1',null,j.title),h('p',{class:'muted',style:'margin-top:0'},j.name)];
+  if(j.fail)parts.push(h('div',{class:'setbox',style:'background:var(--bad2);color:var(--bad);font-weight:700'},'Result: FAIL — your exam ended because you left the exam window.'));
+  else parts.push(h('div',{class:'bigscore'},h('b',null,fmt(j.total)),h('span',null,' / '+fmt(j.max)),h('div',{class:'pct'},pct+'%')));
+  if(j.pending)parts.push(h('p',{class:'small',style:'color:var(--warn);font-weight:700'},j.pending+' answer'+(j.pending===1?' is':'s are')+' still being graded, so your score may still change.'));
+  if(j.questions){
+    var tb=h('div',{class:'scorelist'});
+    j.questions.forEach(function(q){
+      var pts=function(x){return x.points==null?h('span',{class:'muted'},'being graded'):h('span',{class:x.points>=x.max?'right':x.points>0?'':'wrong'},fmt(x.points)+' / '+fmt(x.max));};
+      var row=h('div',{class:'scorerow'},h('div',{class:'row',style:'justify-content:space-between;align-items:flex-start'},h('b',null,'Question '+q.n),pts(q)),
+        q.text?h('div',{class:'small',dir:'auto',style:'white-space:pre-wrap;margin:2px 0 4px'},q.text.length>220?q.text.slice(0,220)+'…':q.text):null);
+      if(q.yours!==undefined||q.right!==undefined)row.appendChild(ans(q));
+      (q.parts||[]).forEach(function(p){row.appendChild(h('div',{class:'scorepart'},h('div',{class:'row',style:'justify-content:space-between'},h('span',{dir:'auto'},h('b',null,'('+p.label+') '),p.text.length>150?p.text.slice(0,150)+'…':p.text),pts(p)),
+        p.yours!==undefined||p.right!==undefined?ans(p):null));});
+      tb.appendChild(row);});
+    parts.push(h('h2',{style:'margin:18px 0 6px'},'Points for each question'));parts.push(tb);}
+  parts.push(h('div',{class:'row',style:'justify-content:center;margin-top:18px'},h('button',{class:'btn',onclick:function(){codeScreen();}},'Close')));
+  app.innerHTML='';app.appendChild(h('div',{class:'wrap',style:'max-width:760px;padding-top:28px'},h('div',{class:'card scorecard'},parts)));window.scrollTo(0,0);
+  function ans(x){var ok=x.yours&&x.yours===x.right;return h('div',{class:'small',style:'margin-top:2px'},
+    h('div',null,'Your answer: ',h('span',{class:ok?'right':'wrong',dir:'auto'},x.yours||'no answer')),ok?null:h('div',null,'Correct answer: ',h('span',{class:'right',dir:'auto'},x.right)));}}
+codeScreen();
+})();
+</script>
+</body>
+</html>

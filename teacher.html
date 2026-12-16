@@ -78,17 +78,20 @@ function examsView(){
   var link=studentLink();
   w.appendChild(h('section',{class:'card'},h('h2',null,'Student link'),h('p',{class:'muted',style:'margin-top:0'},'Open this on the lab computers. Students type the exam code shown below for each exam.'),
     h('div',{class:'linkbox'},h('code',null,link),h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(link).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'))));
-  var plink=link+'practice.html';
+  var plink=link+'practice.html',slink=link+'scores.html';
   w.appendChild(h('section',{class:'card'},h('h2',null,'🎓 Practice link (for students)'),h('p',{class:'muted',style:'margin-top:0'},'Share this before exam day. Students learn the rules and practice every tool (calculator, formula sheet, graphing, cladograms, cross-out, glossary) in a short test. No code needed, nothing is saved, and it does not count toward any grade.'),
     h('div',{class:'linkbox'},h('code',null,plink),h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(plink).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'),
       h('a',{class:'btn small',href:plink,target:'_blank'},'Open'))));
+  w.appendChild(h('section',{class:'card'},h('h2',null,'📊 Scores link (for students)'),h('p',{class:'muted',style:'margin-top:0'},'After you check the exams and release the scores (the “Release scores” button, at the top of each exam’s grades), students see their score here with the same PIN they used for the exam (exams with classes and PINs only). Until then they see “not released yet”.'),
+    h('div',{class:'linkbox'},h('code',null,slink),h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(slink).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'),
+      h('a',{class:'btn small',href:slink,target:'_blank'},'Open'))));
   w.appendChild(h('div',{class:'row',style:'margin:24px 0 12px'},h('h2',{style:'margin:0'},'My exams'),h('span',{class:'spacer'}),
     h('button',{class:'btn',onclick:importExam},'Import questions file'),
     h('button',{class:'btn primary',onclick:function(){openEditor(newExam());}},'+ New exam')));
   if(!exams.length)w.appendChild(h('div',{class:'card empty'},'No exams yet. Click “+ New exam” to make your first one.'));
   exams.forEach(function(x){
     w.appendChild(h('section',{class:'card'},h('div',{class:'examrow'},
-      h('div',{style:'flex:1;min-width:220px'},h('h3',{dir:'auto'},x.title),h('div',{class:'muted small'},x.questions+' questions · '+x.points+' points · '+x.attempts+' student'+(x.attempts===1?'':'s'))),
+      h('div',{style:'flex:1;min-width:220px'},h('h3',{dir:'auto'},x.title),h('div',{class:'muted small'},x.questions+' questions · '+x.points+' points · '+x.attempts+' student'+(x.attempts===1?'':'s'),x.released?h('span',{class:'badge ok',style:'margin-left:8px'},'Scores released'):null)),
       h('div',{style:'text-align:center'},h('div',{class:'small muted'},'Exam code'),h('span',{class:'code'},x.code)),
       openToggle(x,function(){render();}),
       h('div',{class:'row'},
@@ -578,7 +581,8 @@ function editClass(c){U.openModal(function(box,close){
 function printCards(c,sts){
   var pa=document.getElementById('printarea');if(!pa){pa=h('div',{id:'printarea'});document.body.appendChild(pa);}
   pa.innerHTML='';pa.appendChild(h('div',{class:'pincards'},sts.map(function(st){return h('div',{class:'pincard'},h('div',null,'Class: '+c),h('b',{dir:'auto'},st.name),h('div',{class:'pin'},'PIN: '+st.pin),
-    h('div',{style:'font-size:12px;margin-top:6px'},'Keep this card secret. Students’ exam link: '+studentLink()));})));
+    h('div',{style:'font-size:12px;margin-top:6px'},'Keep this card secret. Students’ exam link: '+studentLink()),
+    h('div',{class:'pinkeep'},'Keep this card after the exam! You need this PIN again to see your score: '+scoresLink()));})));
   document.body.classList.add('printing');setTimeout(function(){window.print();document.body.classList.remove('printing');},50);
 }
 
@@ -619,6 +623,7 @@ function resultsView(){
     h('div',{class:'row'},h('h2',{style:'margin:0',dir:'auto'},ex.title),h('span',{class:'code'},ex.code),h('span',{class:'spacer'}),
       openToggle({code:ex.code,open:res.open},function(){render();})),
     h('div',{class:'stats'},h('div',{class:'stat'},h('b',null,list.length),'students'),h('div',{class:'stat'},h('b',null,c.taking),'taking now'),h('div',{class:'stat'},h('b',null,c.done),'finished'),h('div',{class:'stat',style:c.kicked?'background:var(--bad2);color:var(--bad)':''},h('b',null,c.kicked),'kicked out')),
+    releaseBox(ex,list),
     h('div',{class:'row'},h('span',{class:'small muted'},'Updates by itself every few seconds.'),h('span',{id:'savingbadge',class:'netbadge'},savingN?'Saving…':'All changes saved ✓'),h('span',{class:'spacer'}),
       h('button',{class:'btn',onclick:function(e){var d=busy(e.target,'Refreshing…');var p=refresh(true);if(p)p.then(d,d);else d();}},'Refresh now'),
       h('button',{class:'btn',disabled:!list.length,onclick:exportCSV},'Download grades (CSV)'),
@@ -643,7 +648,7 @@ function resultsView(){
   list.forEach(function(a){var st=liveStatus(a),s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven;
     var scoreCell=fail?h('span',{class:'wrong'},'FAIL'):h('span',null,s.total+' / '+s.max,s.pending?h('div',{class:'small muted'},s.pending+' to grade'):null);
     tb.appendChild(h('tr',null,h('td',{'data-l':'Student'},h('b',{dir:'auto'},a.name),h('div',{class:'small muted',dir:'auto'},a.cls||'')),
-      h('td',null,h('span',{class:'badge '+st[1]},st[0]),rejoinCode(a)?h('div',{class:'small'},'Code: ',h('b',null,rejoinCode(a))):a.status==='in_progress'?h('div',{class:'small muted'},U.fmtLeft(a.deadline-U.now())+' left · question '+((a.cur||0)+1)):null,a.reconnects?h('div',{class:'small muted'},'Came back after a cut '+a.reconnects+'×'):null,a.forgiven?h('div',{class:'small muted'},'Forgiven'):null),
+      h('td',null,h('span',{class:'badge '+st[1]},st[0]),rejoinCode(a)?h('div',{class:'small'},'Code: ',h('b',null,rejoinCode(a))):a.status==='in_progress'?h('div',{class:'small muted'},U.fmtLeft(a.deadline-U.now())+' left · question '+((a.cur||0)+1)):null,a.reconnects?h('div',{class:'small muted'},'Came back after a cut '+a.reconnects+'×'):null,a.forgiven?h('div',{class:'small muted'},'Forgiven'):null,a.held&&res.released?h('div',{class:'small',style:'color:var(--warn)'},'🔒 Score held back'):null),
       h('td',null,scoreCell),h('td',null,fail?'0%':(s.max?Math.round(s.total/s.max*1000)/10+'%':'')),
       h('td',null,a.violations.length?h('span',{class:'wrong'},a.violations.length+'×'):'0'),
       h('td',{class:'small muted'},U.clock(a.startMs)+' → '+(a.endMs?U.clock(a.endMs):'…')),
@@ -654,13 +659,37 @@ function resultsView(){
   return w;
 }
 function patchSummary(o){var i;for(i=0;i<res.attempts.length;i++)if(res.attempts[i].id===o.id){var s=res.attempts[i];
-  ['status','deadline','lastSeen','updated','forgiven','rejoin','endMs','violations','cur'].forEach(function(k){if(k in o)s[k]=o[k];});
+  ['status','deadline','lastSeen','updated','forgiven','rejoin','endMs','violations','cur','held'].forEach(function(k){if(k in o)s[k]=o[k];});
   s.answered=Object.keys(o.answers||{}).length;s.sum=scoreOf(o);}}
+/* ---------- releasing scores to students (they look them up with their PIN on scores.html) ---------- */
+var RELEASE_TXT={score:'Score only',points:'Score and points for each question',answers:'Score, points, their answers and the correct answers'};
+function scoresLink(){return studentLink()+'scores.html';}
+function releaseBox(ex,list){
+  if(ex.access!=='roster')return h('div',{class:'setbox small',style:'margin:10px 0'},'📊 Students can see their scores with their PIN only when the exam uses classes and PINs (“Who takes the exam” in the exam settings). For this exam, tell students their scores yourself or use the CSV.');
+  var rel=res.released||'',lvl=h('select',{style:'width:auto'},['score','points','answers'].map(function(k){return h('option',{value:k},RELEASE_TXT[k]);}));lvl.value=rel||'points';
+  var done=list.filter(function(a){return a.status!=='in_progress'&&a.status!=='unlocked';}),held=done.filter(function(a){return a.held;}).length;
+  var pend=done.reduce(function(t,a){var s=scoreOf(a);return t+(s.pending?1:0);},0),taking=list.length-done.length;
+  var setRel=function(level,btn){var d=busy(btn,'Saving…');api('setRelease',{code:ex.code,level:level}).then(function(j){d();res.released=j.released;lastSig='';render();},function(e){d();fail(e);});};
+  var release=function(e){var btn=e.target,warn=[];
+    if(pend)warn.push(pend+' student'+(pend===1?' has':'s have')+' written answers you have not graded yet. They will see a score that is not final.');
+    if(taking)warn.push(taking+' student'+(taking===1?' is':'s are')+' still taking the exam. They will see their score once they finish.');
+    if(lvl.value==='answers')warn.push('Students will see the correct answers. Don’t do this if another class still has to take this exam.');
+    if(!warn.length){setRel(lvl.value,btn);return;}
+    U.openModal(function(b,c){b.appendChild(h('h2',null,'Release scores now?'));warn.forEach(function(x){b.appendChild(h('p',null,'⚠ '+x));});
+      b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Not yet'),h('button',{class:'btn primary',onclick:function(){c();setRel(lvl.value,btn);}},'Release anyway')));});};
+  var linkRow=h('div',{class:'row',style:'margin-top:8px;gap:8px'},h('span',{class:'small'},'Students check their score here with their PIN:'),h('code',{class:'small'},scoresLink()),
+    h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(scoresLink()).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'));
+  if(!rel)return h('div',{class:'setbox relbox',style:'margin:10px 0'},h('div',{class:'row',style:'gap:10px'},h('b',null,'🔒 Scores are hidden from students.'),h('span',{class:'small muted'},'Check the exams first, then release:'),lvl,
+      h('button',{class:'btn primary',onclick:release},'Release scores')),linkRow);
+  return h('div',{class:'setbox relbox',style:'margin:10px 0;background:var(--ok2)'},h('div',{class:'row',style:'gap:10px'},h('b',null,'✅ Scores are released to students'),h('span',{class:'small'},'('+RELEASE_TXT[rel]+(held?' · '+held+' held back':'')+')'),
+      h('span',{class:'spacer'}),h('span',{class:'small'},'Change to:'),lvl,h('button',{class:'btn small',onclick:function(e){if(lvl.value!==rel)release(e);}},'Update'),
+      h('button',{class:'btn small danger',onclick:function(e){setRel('',e.target);}},'Hide scores again')),linkRow);}
 function update(a,changes,btn){
   var f=fullOf(a)||a,instant=!changes.remove&&!changes.unlock;
   if(instant){   // show it at once; save in the background
     if(changes.sa){f.sa=Object.assign({},f.sa);for(var k in changes.sa){if(changes.sa[k]===null)delete f.sa[k];else f.sa[k]=+changes.sa[k];}}
     if('forgiven' in changes){f.forgiven=!!changes.forgiven;a.forgiven=f.forgiven;}
+    if('held' in changes){f.held=!!changes.held;a.held=f.held;}
     patchSummary(f);lastSig='';render();setSaving(1);}
   var d=instant?function(){}:busy(btn,'…');
   return api('teacherUpdate',{id:a.id,changes:changes}).then(function(j){d();if(instant)setSaving(-1);
@@ -680,6 +709,8 @@ function detail(a){
   }
   if(a.status==='in_progress'||a.status==='unlocked'){var more=h('input',{type:'number',min:'1',max:'120',value:'10',style:'width:72px'});
     acts.appendChild(h('span',{class:'row',style:'gap:6px'},h('button',{class:'btn small',onclick:function(e){update(a,{addMinutes:+more.value||10},e.target);}},'⏱ Give extra time'),'+',more,h('span',{class:'small'},'min')));}
+  if(res.exam.access==='roster'&&a.status!=='in_progress'&&a.status!=='unlocked')acts.appendChild(h('label',{class:'check',title:'This student sees “not released yet” even after you release the scores'},
+    h('input',{type:'checkbox',checked:!!a.held,onchange:function(e){update(a,{held:e.target.checked});}}),'🔒 Hold back this student’s score'));
   if(a.status==='kicked')acts.appendChild(h('label',{class:'check'},h('input',{type:'checkbox',checked:!!a.forgiven,onchange:function(e){update(a,{forgiven:e.target.checked});}}),'Forgive — grade normally'));
   var rm=h('button',{class:'btn small danger',onclick:function(){if(!rm._armed){rm._armed=true;rm.textContent='Click again: delete this attempt';rm.className='btn small dangerfill';return;}update(a,{remove:true},rm);}},'Delete attempt (allow a fresh start)');
   acts.appendChild(h('span',{class:'spacer'}));acts.appendChild(rm);d.appendChild(acts);

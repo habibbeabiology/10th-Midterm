@@ -9,13 +9,14 @@
 
 const TAB = { EXAMS: 'Exams', RESULTS: 'Results', DATA: 'Data (do not edit)', ROSTER: 'Classes' };
 const ROSTER_COLS = ['Student ID', 'Class', 'Name', 'PIN', 'Extra minutes'];
-const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated'];
+const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated', 'Scores released'];
 const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Score', 'Max', 'Result', 'Times left window',
   'Started', 'Ended', 'Deadline ms', 'Updated ms', 'Answers', 'Violations', 'Short answer points', 'Forgiven',
-  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number', 'Rejoin code', 'Grading notes'];
+  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number', 'Rejoin code', 'Grading notes', 'Score held back'];
 const R = { id: 0, exam: 1, name: 2, cls: 3, status: 4, score: 5, max: 6, result: 7, left: 8, started: 9, ended: 10,
   deadline: 11, updated: 12, answers: 13, viol: 14, sa: 15, forgiven: 16, warn: 17, key: 18, startMs: 19, endMs: 20,
-  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25, rejoin: 26, notes: 27 };
+  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25, rejoin: 26, notes: 27, held: 28 };
+const RELEASE = ['score', 'points', 'answers'];   // what students may see once the teacher releases the scores
 const AWAY_MS = 60000;   // a silence longer than this counts as a power/internet cut (the timer is paused for it)
 const ONLINE_MS = 90000; // an attempt heard from within this time is still open on its computer
 const GRACE_MS = 120000; // answers are still accepted 2 minutes after the deadline (slow networks)
@@ -56,7 +57,7 @@ function withLock(fn) {
 
 /* Only these take the shared lock. A student's saves write only that student's own row, and rows are never
    moved or deleted while exams run, so 70 students can save at the same time without waiting for each other. */
-const WRITES = ['teacherBulk', 'rosterSetExtra', 'rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
+const WRITES = ['setRelease', 'teacherBulk', 'rosterSetExtra', 'rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
   'start'];
 
 /* ------------------------------------------------------------------ API */
@@ -82,7 +83,7 @@ const API = {
     if (n > 1) rs.getRange(2, R.exam + 1, n - 1, 1).getValues().forEach(v => { if (v[0]) counts[v[0]] = (counts[v[0]] || 0) + 1; });
     return { exams: rows(TAB.EXAMS, EXAM_COLS).map(v => ({
       code: String(v[0]), title: String(v[1]), open: v[2] === 'yes', questions: +v[3] || 0, points: +v[4] || 0,
-      updated: +v[5] || 0, attempts: counts[v[0]] || 0 })) };
+      updated: +v[5] || 0, attempts: counts[v[0]] || 0, released: RELEASE.indexOf(String(v[6])) >= 0 ? String(v[6]) : '' })) };
   },
   getExamFull(r) { auth(r); const ex = loadExam(r.code); if (!ex) throw new Error('Exam not found'); return { exam: ex }; },
   saveExam(r) {
@@ -97,8 +98,8 @@ const API = {
     e.code = code;
     const points = e.questions.reduce((s, q) => s + (+q.points || 0), 0);
     putBlob('exam:' + code, JSON.stringify(e));
-    const open = row ? sh.getRange(row, 3).getValue() : 'no';
-    const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now())]];
+    const open = row ? sh.getRange(row, 3).getValue() : 'no', released = row ? String(sh.getRange(row, 7).getValue() || '') : '';
+    const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now()), released]];
     if (row) sh.getRange(row, 1, 1, EXAM_COLS.length).setValues(vals);
     else sh.getRange(sh.getLastRow() + 1, 1, 1, EXAM_COLS.length).setValues(vals);
     forgetExam(code);
@@ -112,6 +113,15 @@ const API = {
     if (!row) throw new Error('Exam not found');
     sh.getRange(row, 3).setValue(r.open ? 'yes' : 'no');
     return {};
+  },
+  /* level: '' = hidden, 'score' = total only, 'points' = + points per question, 'answers' = + their answers and the correct ones */
+  setRelease(r) {
+    auth(r);
+    const sh = tab(TAB.EXAMS, EXAM_COLS), row = findRow(sh, 0, String(r.code));
+    if (!row) throw new Error('Exam not found');
+    const level = RELEASE.indexOf(String(r.level)) >= 0 ? String(r.level) : '';
+    sh.getRange(row, 7).setValue(level);
+    return { released: level };
   },
   deleteExam(r) {
     auth(r);
@@ -134,15 +144,16 @@ const API = {
     if (!r.lite && !ex) throw new Error('Exam not found');
     const er = findRow(tab(TAB.EXAMS, EXAM_COLS), 0, code);
     const open = er ? tab(TAB.EXAMS, EXAM_COLS).getRange(er, 3).getValue() === 'yes' : false;
+    const rel = er ? String(tab(TAB.EXAMS, EXAM_COLS).getRange(er, 7).getValue()) : '', released = RELEASE.indexOf(rel) >= 0 ? rel : '';
     const list = examRows(code).map(fromRow);
-    if (!r.lite) return { exam: ex, open: open, attempts: list };
+    if (!r.lite) return { exam: ex, open: open, released: released, attempts: list };
     /* the automatic refresh: a small summary per student, no answers (the teacher page asks for one student's answers when needed) */
     const m = meta(code);
-    return { open: open, attempts: list.map(o => {
+    return { open: open, released: released, attempts: list.map(o => {
       const sc = score(o, m); let pending = 0;
       m.questions.forEach(q => { if (q.type === 'sa' && o.sa[q.id] == null) pending++; if (q.type === 'frq') (q.parts || []).forEach(p => { if (o.sa[q.id + '.' + p.id] == null) pending++; }); });
       return { id: o.id, name: o.name, cls: o.cls, status: o.status, deadline: o.deadline, lastSeen: o.lastSeen, updated: o.updated, cur: o.cur,
-        reconnects: o.reconnects, rejoin: o.rejoin, key: o.key, startMs: o.startMs, endMs: o.endMs, forgiven: o.forgiven, violations: o.violations,
+        reconnects: o.reconnects, rejoin: o.rejoin, key: o.key, startMs: o.startMs, endMs: o.endMs, forgiven: o.forgiven, violations: o.violations, held: o.held,
         answered: Object.keys(o.answers || {}).length, sum: { total: sc.total, max: sc.max, pending: pending } };
     }) };
   },
@@ -158,6 +169,7 @@ const API = {
     if (c.sa) {
       setPoints(o, m, c.sa);
     }
+    if (c.held != null) o.held = !!c.held;
     if ('forgiven' in c) o.forgiven = !!c.forgiven;
     if (c.addMinutes) {
       if (['in_progress', 'unlocked'].indexOf(o.status) < 0) throw new Error('Extra time can only be added while the student is taking the exam.');
@@ -217,6 +229,60 @@ const API = {
   },
 
   /* ---------- students ---------- */
+  /* ---------- students: their score, after the teacher releases it ---------- */
+  scoreInfo(r) {
+    const code = String(r.code || '').toUpperCase().trim();
+    const row = findRow(tab(TAB.EXAMS, EXAM_COLS), 0, code);
+    if (!row) throw new Error('Exam code not found. Check the code and try again.');
+    const ex = loadExam(code); if (!ex) throw new Error('Exam code not found. Check the code and try again.');
+    if (ex.access !== 'roster') return { title: ex.title, open: true, noPin: true };
+    return { title: ex.title, classes: rosterFor(ex.classes || []) };
+  },
+  myScore(r) {
+    const code = String(r.code || '').toUpperCase().trim();
+    const sh = tab(TAB.EXAMS, EXAM_COLS), row = findRow(sh, 0, code);
+    if (!row) throw new Error('Exam code not found. Check the code and try again.');
+    const m = meta(code);
+    if (m.access !== 'roster') throw new Error('This exam does not use PINs. Ask your teacher for your score.');
+    const st = rosterRows().filter(x => x.id === String(r.sid || ''))[0];
+    if (!st || m.classes.indexOf(st.cls) < 0) throw new Error('Choose your class and your name from the list.');
+    const cache = CacheService.getScriptCache(), ck = 'pinfail:' + st.id, fails = +(cache.get(ck) || 0);
+    if (fails >= 5) throw new Error('Too many wrong PINs. Wait 5 minutes or ask your teacher.');
+    if (String(r.pin || '').replace(/\D/g, '') !== st.pin) { cache.put(ck, String(fails + 1), 300); throw new Error('Wrong PIN. Check your PIN card and try again.'); }
+    const ex = loadExam(code), rs = tab(TAB.RESULTS, RES_COLS), ar = findRow(rs, R.key, code + '|sid:' + st.id);
+    const base = { title: ex.title, name: st.name };
+    if (!ar) return Object.assign(base, { none: true });
+    const o = getAttempt(String(rs.getRange(ar, 1).getValue())).o;
+    if (o.status === 'in_progress' || o.status === 'unlocked') return Object.assign(base, { notFinished: true });
+    const level = String(sh.getRange(row, 7).getValue());
+    if (RELEASE.indexOf(level) < 0 || o.held) return Object.assign(base, { released: false });
+    const sc = score(o, m), fail = o.status === 'kicked' && !o.forgiven;
+    let pending = 0;
+    const order = (o.layout && o.layout.order && o.layout.order.length ? o.layout.order : ex.questions.map(q => q.id));
+    const byId = {}; ex.questions.forEach(q => { byId[q.id] = q; });
+    const out = Object.assign(base, { released: true, level: level, total: fail ? 0 : sc.total, max: sc.max, fail: fail });
+    const qs = [];
+    order.forEach((id, i) => {
+      const q = byId[id]; if (!q) return;
+      const ans = o.answers[id], opt = (o.layout && o.layout.optOrder) || {};
+      const choice = (options, correct, v, key) => {
+        const ord = opt[key] || options.map((_, j) => j), L = j => 'ABCDEFGH'.charAt(ord.indexOf(j));
+        return { got: v != null && v === correct ? 1 : 0, yours: v == null ? null : L(v) + '. ' + String(options[v] || '(picture)'), right: L(correct) + '. ' + String(options[correct] || '(picture)') };
+      };
+      const item = { n: i + 1, text: String(q.text || '').slice(0, 300), max: +q.points || 0, type: q.type };
+      if (q.type === 'mc' || q.type === 'tf') { const c = choice(q.options || [], q.correct, ans, id); item.points = c.got * item.max; if (level === 'answers') { item.yours = c.yours; item.right = c.right; } }
+      else if (q.type === 'mcset') { item.parts = (q.parts || []).map(p => { const c = choice(p.options || [], p.correct, (ans || {})[p.id], id + '.' + p.id);
+          const x = { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: c.got * (+p.points || 0) }; if (level === 'answers') { x.yours = c.yours; x.right = c.right; } return x; });
+        item.points = item.parts.reduce((t, x) => t + x.points, 0); }
+      else if (q.type === 'sa') { const v = o.sa[id]; if (v == null) { pending++; item.pending = true; } item.points = v == null ? null : +v; }
+      else if (q.type === 'frq') { item.parts = (q.parts || []).map(p => { const v = o.sa[id + '.' + p.id]; if (v == null) pending++; return { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: v == null ? null : +v }; });
+        item.points = item.parts.some(x => x.points == null) ? null : item.parts.reduce((t, x) => t + x.points, 0); }
+      qs.push(item);
+    });
+    out.pending = pending;
+    if (level !== 'score') out.questions = qs;
+    return out;
+  },
   getExam(r) {
     const code = String(r.code || '').toUpperCase().trim();
     const sh = tab(TAB.EXAMS, EXAM_COLS);
@@ -452,7 +518,7 @@ function fromRow(v) {
     bigAnswers: v[R.answers] === '#blob', violations: parse(v[R.viol], []), sa: parse(v[R.sa], {}), forgiven: v[R.forgiven] === 'yes',
     warn: +v[R.warn] || 0, deadline: +v[R.deadline] || 0, updated: +v[R.updated] || 0, key: String(v[R.key]),
     startMs: +v[R.startMs] || 0, endMs: v[R.endMs] === '' ? '' : (+v[R.endMs] || ''),
-    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0, rejoin: String(v[R.rejoin] || ''), notes: parse(v[R.notes], {}) };
+    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0, rejoin: String(v[R.rejoin] || ''), notes: parse(v[R.notes], {}), held: v[R.held] === 'yes' };
 }
 function toRow(o, m) {
   const s = score(o, m);
@@ -467,6 +533,7 @@ function toRow(o, m) {
   row[R.startMs] = String(o.startMs); row[R.endMs] = o.endMs ? String(o.endMs) : '';
   row[R.cur] = String(o.cur || 0); row[R.lastSeen] = String(o.lastSeen || ''); row[R.reconn] = String(o.reconn != null ? o.reconn : (o.reconnects || 0));
   row[R.layout] = o.layout ? JSON.stringify(o.layout) : ''; row[R.ver] = String(o.ver || 0); row[R.rejoin] = o.rejoin || ''; row[R.notes] = o.notes && Object.keys(o.notes).length ? JSON.stringify(o.notes) : '';
+  row[R.held] = o.held ? 'yes' : '';
   return row;
 }
 /* A Sheets cell holds 50,000 characters; answers with several graphs can be bigger, so those go to the Data tab. */

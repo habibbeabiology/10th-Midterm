@@ -72,6 +72,14 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
 - **Time warnings**: a banner at 10 minutes and at 5 minutes left.
 - **Glossary**: in the exam settings, write one term per line, like `allele = one version of a gene`. These words are underlined in the questions; students tap them to see the meaning. Don't explain answers here.
 
+## Releasing scores to students
+Students do **not** see their score when they submit. When you have checked the exams:
+1. Open the exam's **Results** and, in the box at the top, choose what students may see: *Score only*, *Score and points for each question*, or *Score, points, their answers and the correct answers*. Press **Release scores**. (You are warned if some written answers are not graded yet, if students are still taking the exam, or if you show correct answers.)
+2. Students open **…/scores.html** (also linked on the exam page and on the practice guide), type the exam code, choose their name and type their **PIN** — the same PIN they used for the exam. PIN cards now say to keep the card for this.
+3. To keep one student's score back (e.g. you still need to talk to them), open the student in Results and tick **🔒 Hold back this student's score**.
+4. **Hide scores again** takes the scores away again at any time.
+This works for exams where students sign in with class + PIN. For exams with "anyone with the code", give students their scores yourself.
+
 ## Adding questions to an existing exam
 Open the exam in the editor and click **+ Add questions from a file** (next to the other "+ …" buttons). Choose any questions file (an import file, or one made with ⤓ Export). Tick the questions you want; questions that are already in the exam are unticked and marked “already in exam”. They are added at the end; your exam’s title, time, classes and settings stay the same. Glossary terms from the file that your exam does not have can be added too. Press **Save exam** afterwards.
 
