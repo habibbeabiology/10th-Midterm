@@ -578,9 +578,20 @@ function editClass(c){U.openModal(function(box,close){
     if(!nm.value.trim()){msg.textContent='Give the class a name.';return;}if(!names.length){msg.textContent='Add at least one student.';return;}
     var d=busy(e.target);api('rosterSave',{cls:nm.value.trim(),oldCls:c||undefined,names:names}).then(function(j){d();rosterV++;roster=j.students;close();render();},function(er){d();msg.textContent=er.message;});}},'Save class')));
   setTimeout(function(){(c?ta:nm).focus();},20);},{wide:true});}
+/* first ask which exam's code goes on the cards (or none) */
 function printCards(c,sts){
+  var list=(exams||[]).slice().sort(function(a,b){return b.updated-a.updated;});
+  if(!list.length){doPrintCards(c,sts,null);return;}
+  U.openModal(function(b,close){var sel=h('select',{style:'width:100%'},h('option',{value:''},'No exam code'),list.map(function(x){return h('option',{value:x.code},x.title+' — '+x.code);}));sel.value=list[0].code;
+    b.appendChild(h('h2',null,'Print PIN cards for '+c));
+    b.appendChild(h('p',{class:'small muted',style:'margin-top:0'},'Choose the exam whose code should be printed on every card.'));
+    b.appendChild(U.field('Exam code on the cards',sel));
+    b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:close},'Cancel'),h('button',{class:'btn primary',onclick:function(){var x=list.filter(function(e){return e.code===sel.value;})[0]||null;close();doPrintCards(c,sts,x);}},'Print')));});}
+function doPrintCards(c,sts,ex){
   var pa=document.getElementById('printarea');if(!pa){pa=h('div',{id:'printarea'});document.body.appendChild(pa);}
-  pa.innerHTML='';pa.appendChild(h('div',{class:'pincards'},sts.map(function(st){return h('div',{class:'pincard'},h('div',null,'Class: '+c),h('b',{dir:'auto'},st.name),h('div',{class:'pin'},'PIN: '+st.pin),
+  pa.innerHTML='';pa.appendChild(h('div',{class:'pincards'},sts.map(function(st){return h('div',{class:'pincard'},
+    ex?h('div',{class:'pinexam'},h('span',{dir:'auto'},ex.title),h('span',{class:'pcode'},'Exam code: '+ex.code)):null,
+    h('div',null,'Class: '+c),h('b',{dir:'auto'},st.name),h('div',{class:'pin'},'PIN: '+st.pin),
     h('div',{style:'font-size:12px;margin-top:6px'},'Keep this card secret. Students’ exam link: '+studentLink()),
     h('div',{class:'pinkeep'},'Keep this card after the exam! You need this PIN again to see your score: '+scoresLink()));})));
   document.body.classList.add('printing');setTimeout(function(){window.print();document.body.classList.remove('printing');},50);

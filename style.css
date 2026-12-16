@@ -187,6 +187,7 @@ pre.sample{background:var(--bg);border-radius:8px;padding:10px 12px;font-size:13
 #printarea{display:none}
 @media print{body.printing>*:not(#printarea){display:none!important}body.printing #printarea{display:block}
  .pincards{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pincard{border:1.5px dashed #777;border-radius:8px;padding:14px;break-inside:avoid;font:15px system-ui,sans-serif}
+ .pinexam{display:flex;justify-content:space-between;gap:8px;align-items:baseline;border-bottom:1px solid #999;padding-bottom:6px;margin-bottom:6px;font-size:13px}.pinexam .pcode{font:800 18px ui-monospace,monospace;letter-spacing:.08em;white-space:nowrap}
  .pincard b{font-size:18px}.pincard .pin{font:800 30px ui-monospace,monospace;letter-spacing:.2em;margin-top:6px}}
 .setbox{background:var(--bg);border-radius:10px;padding:12px;margin:10px 0}
 /* on wide screens the formula sheet docks to the right and the question moves left */
