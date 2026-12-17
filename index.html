@@ -276,7 +276,8 @@ function startScreen(){
     rbox,msg,h('div',{class:'row'},btn,h('span',{class:'spacer'}),h('button',{class:'btn',onclick:function(){E=null;render();}},'Different code'))));
 }
 function has(a){if(a==null)return false;if(typeof a==='object'){for(var k in a){var p=a[k];if(p&&((p.t&&String(p.t).trim())||(p.g&&p.g.items&&p.g.items.length)||U.cladoHas(p.c)))return true;}return false;}return String(a).trim()!=='';}
-function done(id){var q=qById(id),a=L.answers[id];if(q&&q.type==='mcset')return !!a&&typeof a==='object'&&(q.parts||[]).every(function(p){return a[p.id]!=null;});return has(a);}
+function partDone(p,v){return p.kind==='clado'?!!(v&&U.cladoHas(v.c)):v!=null;}
+function done(id){var q=qById(id),a=L.answers[id];if(q&&q.type==='mcset')return !!a&&typeof a==='object'&&(q.parts||[]).every(function(p){return partDone(p,a[p.id]);});return has(a);}
 function answered(){return L.order.filter(done).length;}
 function qById(id){for(var i=0;i<E.questions.length;i++)if(E.questions[i].id===id)return E.questions[i];}
 function setPart(q,p,key,v){var all=L.answers[q.id]&&typeof L.answers[q.id]==='object'?L.answers[q.id]:{};var e=all[p.id]||{};
@@ -337,7 +338,8 @@ function examScreen(){
   else if(q.type==='sa'){var ta=h('textarea',{class:'sa',dir:'auto',maxlength:'2000',placeholder:'Type your answer here…',value:L.answers[q.id]||'',oninput:function(e){setAnswer(q,e.target.value,true);}});m.appendChild(ta);setTimeout(function(){ta.focus();},30);}
   else if(q.type==='mcset'){(q.parts||[]).forEach(function(p){var key=q.id+'.'+p.id,cur=(L.answers[q.id]||{})[p.id];
     var box=h('div',{class:'frqpart mcpart'},h('div',{class:'frqlabel',dir:'auto'},h('b',null,'('+p.label+')'),gl(p.text),h('span',{class:'muted small'},'  · '+p.points+' pt'+(p.points==1?'':'s'))));
-    choiceList(box,key,p.options,p.optImages,L.optOrder[key],cur,function(v){setSub(q,p,v);});m.appendChild(box);});}
+    if(p.kind==='clado')box.appendChild((p.cstyle==='join'?U.cladoEditor:U.cladrawEditor)({data:cur&&cur.c,taxa:p.taxa,onChange:function(c){setPart(q,p,'c',c);var d=document.querySelector('.dot.cur');if(d)d.classList.toggle('done',done(q.id));}}));
+    else choiceList(box,key,p.options,p.optImages,L.optOrder[key],cur,function(v){setSub(q,p,v);});m.appendChild(box);});}
   else choiceList(m,q.id,q.options,q.optImages,q.type==='mc'?L.optOrder[q.id]:[0,1],L.answers[q.id],function(v){setAnswer(q,v);},q.type!=='mc');
   function goTo(i){L.cur=i;L.ver=(L.ver||0)+1;dirty=true;save();clearTimeout(typeT);flush();render();}
   m.appendChild(h('div',{class:'navrow'},h('button',{class:'btn big',disabled:L.cur===0,onclick:function(){goTo(L.cur-1);}},'← Back'),h('span',{class:'spacer'}),
@@ -347,7 +349,7 @@ function examScreen(){
   wrap.appendChild(m);return wrap;
 }
 function submitModal(){var n=L.order.length,miss=[];L.order.forEach(function(id,i){if(!done(id)){var q=qById(id),a=L.answers[id];if(q&&q.bonus)return;
-    if(q&&q.type==='mcset'&&a){var left=q.parts.filter(function(p){return a[p.id]==null;}).map(function(p){return '('+p.label+')';});miss.push((i+1)+' '+left.join(''));}else miss.push(i+1);}});
+    if(q&&q.type==='mcset'&&a){var left=q.parts.filter(function(p){return !partDone(p,a[p.id]);}).map(function(p){return '('+p.label+')';});miss.push((i+1)+' '+left.join(''));}else miss.push(i+1);}});
   U.openModal(function(box,close){box.appendChild(h('h2',null,'Submit your exam?'));box.appendChild(h('p',null,'You answered '+answered()+' of '+n+' questions.'));
     if(miss.length)box.appendChild(h('p',{style:'color:var(--bad);font-weight:600'},'Not answered: '+miss.join(', ')));
     var bm=[];L.order.forEach(function(id,i){var q=qById(id);if(q&&q.bonus&&!done(id))bm.push(i+1);});
@@ -385,7 +387,7 @@ function practiceDone(){var good=0,mcN=0,list=h('div');
       card.appendChild(h('div',{class:right?'revok':'revbad'},a==null?'✗ You did not answer.':(right?'✓ Correct: ':'✗ Your answer: ')+(a!=null?lt(a)+nm(a):'')));
       if(!right)card.appendChild(h('div',{class:'revok'},'Correct answer: '+lt(q.correct)+nm(q.correct)));
       if(q.explain)card.appendChild(h('div',{class:'small',style:'margin-top:4px'},q.explain));}
-    else if(q.type==='mcset'){(q.parts||[]).forEach(function(p){mcN++;var key=q.id+'.'+p.id,ord=L.optOrder[key]||p.options.map(function(_,j){return j;}),lt=function(o){return U.letter(ord.indexOf(o));},
+    else if(q.type==='mcset'){(q.parts||[]).forEach(function(p){if(p.kind==='clado'){card.appendChild(h('div',{class:'small',style:'margin-top:6px'},h('b',null,'('+p.label+') '),'Your teacher grades the cladogram.'));return;}mcN++;var key=q.id+'.'+p.id,ord=L.optOrder[key]||p.options.map(function(_,j){return j;}),lt=function(o){return U.letter(ord.indexOf(o));},
         v=(a||{})[p.id],right=v===p.correct,nm=function(o){return p.options[o]?' — '+p.options[o]:'';};if(right)good++;
       card.appendChild(h('div',{class:right?'revok':'revbad',style:'margin-top:6px'},'('+p.label+') '+(v==null?'✗ You did not answer.':(right?'✓ Correct: ':'✗ Your answer: ')+lt(v)+nm(v))));
       if(!right)card.appendChild(h('div',{class:'revok'},'Correct answer: '+lt(p.correct)+nm(p.correct)));

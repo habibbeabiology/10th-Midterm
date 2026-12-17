@@ -151,7 +151,7 @@ const API = {
     const m = meta(code);
     return { open: open, released: released, attempts: list.map(o => {
       const sc = score(o, m); let pending = 0;
-      m.questions.forEach(q => { if (q.type === 'sa' && o.sa[q.id] == null) pending++; if (q.type === 'frq') (q.parts || []).forEach(p => { if (o.sa[q.id + '.' + p.id] == null) pending++; }); });
+      m.questions.forEach(q => { if (q.type === 'sa' && o.sa[q.id] == null) pending++; (q.parts || []).forEach(p => { if (handGraded(q, p) && o.sa[q.id + '.' + p.id] == null) pending++; }); });
       return { id: o.id, name: o.name, cls: o.cls, status: o.status, deadline: o.deadline, lastSeen: o.lastSeen, updated: o.updated, cur: o.cur,
         reconnects: o.reconnects, rejoin: o.rejoin, key: o.key, startMs: o.startMs, endMs: o.endMs, forgiven: o.forgiven, violations: o.violations, held: o.held,
         answered: Object.keys(o.answers || {}).length, sum: { total: sc.total, max: sc.max, pending: pending } };
@@ -271,9 +271,11 @@ const API = {
       };
       const item = { n: i + 1, text: String(q.text || '').slice(0, 300), max: +q.points || 0, type: q.type, bonus: !!q.bonus };
       if (q.type === 'mc' || q.type === 'tf') { const c = choice(q.options || [], q.correct, ans, id); item.points = c.got * item.max; if (level === 'answers') { item.yours = c.yours; item.right = c.right; } }
-      else if (q.type === 'mcset') { item.parts = (q.parts || []).map(p => { const c = choice(p.options || [], p.correct, (ans || {})[p.id], id + '.' + p.id);
+      else if (q.type === 'mcset') { item.parts = (q.parts || []).map(p => {
+          if (p.kind === 'clado') { const v = o.sa[id + '.' + p.id]; if (v == null) pending++; return { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: v == null ? null : +v }; }
+          const c = choice(p.options || [], p.correct, (ans || {})[p.id], id + '.' + p.id);
           const x = { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: c.got * (+p.points || 0) }; if (level === 'answers') { x.yours = c.yours; x.right = c.right; } return x; });
-        item.points = item.parts.reduce((t, x) => t + x.points, 0); }
+        item.points = item.parts.some(x => x.points == null) ? null : item.parts.reduce((t, x) => t + x.points, 0); }
       else if (q.type === 'sa') { const v = o.sa[id]; if (v == null) { pending++; item.pending = true; } item.points = v == null ? null : +v; }
       else if (q.type === 'frq') { item.parts = (q.parts || []).map(p => { const v = o.sa[id + '.' + p.id]; if (v == null) pending++; return { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: v == null ? null : +v }; });
         item.points = item.parts.some(x => x.points == null) ? null : item.parts.reduce((t, x) => t + x.points, 0); }
@@ -420,12 +422,14 @@ function setPoints(o, m, sa) {
     if (v === null || v === '') delete o.sa[k]; else o.sa[k] = Math.min(max, Math.max(0, +v || 0)); };
   m.questions.forEach(q => {
     if (q.type === 'sa') one(q.id, q.points);
-    if (q.type === 'frq') (q.parts || []).forEach(p => one(q.id + '.' + p.id, p.points));
+    (q.parts || []).forEach(p => { if (handGraded(q, p)) one(q.id + '.' + p.id, p.points); });
   });
 }
+/* parts the teacher grades: every FRQ part, and cladogram parts of a multiple-choice set */
+function handGraded(q, p) { return q.type === 'frq' || (q.type === 'mcset' && p.kind === 'clado'); }
 /* Grading notes: the suggested points and the reason, shown to the teacher under each answer. */
 function setNotes(o, m, notes) {
-  const ok = {}; m.questions.forEach(q => { if (q.type === 'sa') ok[q.id] = 1; if (q.type === 'frq') (q.parts || []).forEach(p => { ok[q.id + '.' + p.id] = 1; }); });
+  const ok = {}; m.questions.forEach(q => { if (q.type === 'sa') ok[q.id] = 1; (q.parts || []).forEach(p => { if (handGraded(q, p)) ok[q.id + '.' + p.id] = 1; }); });
   o.notes = o.notes || {};
   Object.keys(notes).forEach(k => {
     if (!ok[k]) return;
@@ -549,7 +553,9 @@ function score(o, m) {
     if (!q.bonus) max += q.points;     // a bonus question adds to the score, never to the total
     if (q.type === 'sa') { if (o.sa[q.id] != null) sa += +o.sa[q.id] || 0; }
     else if (q.type === 'frq') (q.parts || []).forEach(p => { const v = o.sa[q.id + '.' + p.id]; if (v != null) sa += +v || 0; });
-    else if (q.type === 'mcset') { const a = o.answers[q.id] || {}; (q.parts || []).forEach(p => { if (a[p.id] != null && a[p.id] === p.correct) auto += p.points; }); }
+    else if (q.type === 'mcset') { const a = o.answers[q.id] || {}; (q.parts || []).forEach(p => {
+      if (p.kind === 'clado') { const v = o.sa[q.id + '.' + p.id]; if (v != null) sa += +v || 0; }
+      else if (a[p.id] != null && a[p.id] === p.correct) auto += p.points; }); }
     else if (o.answers[q.id] != null && o.answers[q.id] === q.correct) auto += q.points;
   });
   const total = auto + sa;
@@ -587,7 +593,11 @@ function cleanAnswers(ans, m) {
     else if (q.type === 'mcset') {
       if (!v || typeof v !== 'object') return;
       const parts = {};
-      (q.parts || []).forEach(p => { const n = parseInt(v[p.id], 10); if (n >= 0 && n < p.n) parts[p.id] = n; });
+      (q.parts || []).forEach(p => {
+        if (p.kind === 'clado') { const c = v[p.id] && v[p.id].c;
+          if (c && typeof c === 'object' && ((Array.isArray(c.top) && c.top.length) || (Array.isArray(c.edges) && c.edges.length) || (c.labels && Object.keys(c.labels).length)) && JSON.stringify(c).length <= 30000) parts[p.id] = { c: c };
+          return; }
+        const n = parseInt(v[p.id], 10); if (n >= 0 && n < p.n) parts[p.id] = n; });
       if (Object.keys(parts).length) out[q.id] = parts;
     }
     else { const n = parseInt(v, 10); if (n >= 0 && n < q.n) out[q.id] = n; }
@@ -619,7 +629,8 @@ function studentExam(code) {
       optImages: (q.optImages || []).some(Boolean) ? q.optImages : undefined,
       parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
         axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '', xStart: p.xStart, xStep: p.xStep, yStart: p.yStart, yStep: p.yStep, ev: p.ev, taxa: (p.taxa || []).slice(0, 30), cstyle: p.cstyle === 'join' ? 'join' : 'draw' }))
-        : q.type === 'mcset' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, options: p.options || [],
+        : q.type === 'mcset' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, options: p.kind === 'clado' ? [] : (p.options || []),
+            kind: p.kind === 'clado' ? 'clado' : undefined, taxa: p.kind === 'clado' ? (p.taxa || []).slice(0, 30) : undefined, cstyle: p.kind === 'clado' ? (p.cstyle === 'join' ? 'join' : 'draw') : undefined,
             optImages: (p.optImages || []).some(Boolean) ? p.optImages : undefined })) : undefined }))
   };
   try {
@@ -647,16 +658,16 @@ function loadExam(code) {
   } catch (x) {}
   return JSON.parse(s);
 }
-function forgetExam(code) { const c = CacheService.getScriptCache(); ['meta4:', 'meta3:', 'sx:', 'fx:'].forEach(p => c.remove(p + code)); }
+function forgetExam(code) { const c = CacheService.getScriptCache(); ['meta5:', 'meta3:', 'sx:', 'fx:'].forEach(p => c.remove(p + code)); }
 function meta(code) {
-  const c = CacheService.getScriptCache(), k = 'meta4:' + code, s = c.get(k);
+  const c = CacheService.getScriptCache(), k = 'meta5:' + code, s = c.get(k);
   if (s) return JSON.parse(s);
   const ex = loadExam(code); if (!ex) throw new Error('Exam not found');
   const m = { code: code, minutes: +ex.minutes || 60, warnings: +ex.warnings || 0,
     access: ex.access === 'roster' ? 'roster' : 'open', classes: (ex.classes || []).slice(), bonusCap: !!ex.bonusCap,
     questions: ex.questions.map(q => ({ id: q.id, type: q.type, points: +q.points || 0, correct: q.correct, n: (q.options || []).length, bonus: !!q.bonus,
       parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0 }))
-        : q.type === 'mcset' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0, correct: p.correct, n: (p.options || []).length })) : undefined })) };
+        : q.type === 'mcset' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0, correct: p.correct, n: (p.options || []).length, kind: p.kind === 'clado' ? 'clado' : undefined })) : undefined })) };
   try { c.put(k, JSON.stringify(m), 21600); } catch (x) {}
   return m;
 }
