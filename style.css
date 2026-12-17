@@ -300,3 +300,8 @@ button.timer.hid:not(.shown):not(:hover){background:var(--bg);color:inherit}
 .relbox .row{align-items:center}
 .pinkeep{font-size:12px;margin-top:6px;padding-top:6px;border-top:1px dashed #999;font-weight:700}
 .relbox select{width:auto!important;flex:0 0 auto;max-width:360px;padding:6px 10px;font-size:15px}
+/* bonus questions */
+.bonuschk{display:inline-flex;gap:6px;align-items:center;font-size:14px;font-weight:600;padding:4px 10px;border:1.5px solid var(--line);border-radius:99px;cursor:pointer;white-space:nowrap}
+.bonuschk.on{border-color:#e0b100;background:#fff7d6;color:#7a5a00}
+.qcard.isbonus{border-left:5px solid #e0b100}
+.bonustag{display:inline-block;margin:0 8px;padding:2px 9px;border-radius:99px;background:#fff7d6;color:#7a5a00;border:1px solid #e0b100;font-size:13px;font-weight:700;white-space:nowrap}

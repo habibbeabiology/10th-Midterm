@@ -219,9 +219,9 @@ function editView(){
         h('label',{class:'check'},h('input',{type:'checkbox',checked:exam.shuffleO,onchange:function(e){exam.shuffleO=e.target.checked;ch();}}),'Shuffle answer choices'))),
     field('Instructions for students (optional)',h('textarea',{dir:'auto',value:exam.instructions,placeholder:'e.g. Answer all questions. Show your work for calculations.',oninput:function(e){exam.instructions=e.target.value;ch();}})),
     accessBox(),toolsBox(),glossaryBox()));
-  var total=exam.questions.reduce(function(s,q){return s+(+q.points||0);},0);
+  var total=exam.questions.reduce(function(s,q){return s+(q.bonus?0:(+q.points||0));},0),bon=exam.questions.reduce(function(s,q){return s+(q.bonus?(+q.points||0):0);},0);
   w.appendChild(h('div',{class:'row',style:'margin:24px 0 12px'},h('h2',{style:'margin:0'},'Questions'),
-    h('span',{class:'muted'},exam.questions.length+' question'+(exam.questions.length===1?'':'s')+' · '+total+' points'),h('span',{class:'spacer'}),h('button',{class:'btn',onclick:pasteModal},'Paste many questions')));
+    h('span',{class:'muted'},exam.questions.length+' question'+(exam.questions.length===1?'':'s')+' · '+total+' points'+(bon?' + '+bon+' bonus':'')),h('span',{class:'spacer'}),h('button',{class:'btn',onclick:pasteModal},'Paste many questions')));
   if(!exam.questions.length)w.appendChild(h('div',{class:'card empty'},'No questions yet. Add one below, or use “Paste many questions” to add a whole list at once.'));
   exam.questions.forEach(function(q,i){w.appendChild(qCard(q,i));});
   w.appendChild(h('div',{class:'addbar'},h('span',{class:'muted',style:'align-self:center'},'Add a question:'),
@@ -255,6 +255,9 @@ function toolsBox(){
       h('button',{class:'btn small',onclick:function(){U.pickFile('image/*',false,function(f){if(f[0])U.shrinkImage(f[0],function(d){exam.formulaImage=d;ch();render();});});}},'+ Upload your formula sheet (picture)')));
   }
   box.appendChild(h('p',{class:'small muted',style:'margin:6px 0 0'},'Students open these inside the exam window, so using them does not count as leaving.'));
+  if(exam.questions.some(function(q){return q.bonus;}))box.appendChild(h('label',{class:'check',style:'margin-top:8px'},
+    h('input',{type:'checkbox',checked:!exam.bonusCap,onchange:function(e){if(e.target.checked)delete exam.bonusCap;else exam.bonusCap=true;ch();}}),
+    '⭐ Bonus points can raise a score above the total (e.g. 26 / 25). Untick to stop at the total.'));
   return box;
 }
 function add(type){exam.questions.push(newQ(type));ch();render();setTimeout(function(){var t=document.querySelectorAll('.qcard textarea');if(t.length)t[t.length-1].focus();window.scrollTo(0,document.body.scrollHeight);},30);}
@@ -266,7 +269,10 @@ function qCard(q,i){
   var card=null;function redraw(){if(!card||!card.parentNode){render();return;}var n=qCard(q,i);card.replaceWith(n);}
   var typeSel=h('select',{onchange:function(e){changeType(q,e.target.value);ch();render();}},h('option',{value:'mc'},'Multiple choice (MCQ)'),h('option',{value:'tf'},'True / False'),h('option',{value:'sa'},'Short answer'),h('option',{value:'mcset'},'Multiple-choice set (one stem, several parts)'),h('option',{value:'frq'},'Free response (FRQ)'));typeSel.value=q.type;
   var head=h('div',{class:'qhead'},h('span',{class:'qnum'},'Q'+(i+1)),typeSel,
-    (q.type==='frq'||q.type==='mcset')?h('span',{class:'muted small'},'Total '+frqTotal(q)+' pts'):h('input',{type:'number',class:'pts',min:'0',step:'0.5',value:q.points,title:'Points',onchange:function(e){q.points=Math.max(0,parseFloat(e.target.value)||0);ch();render();}}),(q.type==='frq'||q.type==='mcset')?null:h('span',{class:'muted small'},'pts'),h('span',{class:'spacer'}),
+    (q.type==='frq'||q.type==='mcset')?h('span',{class:'muted small'},'Total '+frqTotal(q)+' pts'):h('input',{type:'number',class:'pts',min:'0',step:'0.5',value:q.points,title:'Points',onchange:function(e){q.points=Math.max(0,parseFloat(e.target.value)||0);ch();render();}}),(q.type==='frq'||q.type==='mcset')?null:h('span',{class:'muted small'},'pts'),
+    h('label',{class:'bonuschk'+(q.bonus?' on':''),title:'A bonus question: points a student earns here are added to the score, but its points are not part of the exam total'},
+      h('input',{type:'checkbox',checked:!!q.bonus,onchange:function(e){if(e.target.checked)q.bonus=true;else delete q.bonus;ch();render();}}),'⭐ Bonus'),
+    h('span',{class:'spacer'}),
     h('button',{class:'icon-btn',title:'Move up',disabled:i===0,onclick:function(){move(i,-1);}},'↑'),h('button',{class:'icon-btn',title:'Move down',disabled:i===exam.questions.length-1,onclick:function(){move(i,1);}},'↓'),
     h('button',{class:'icon-btn',title:'Duplicate',onclick:function(){var k=exam.questions.indexOf(q);if(k<0)return;var c=JSON.parse(JSON.stringify(q));c.id=U.uid();exam.questions.splice(k+1,0,c);ch();render();}},'⧉'),
     h('button',{class:'icon-btn del',title:'Delete question',onclick:function(){deleteQ(q);}},'✕'));
@@ -329,7 +335,7 @@ function qCard(q,i){
   }else if(q.type!=='sa'){
     body.push(optsEditor(q,q.type,q.id,redraw));
   }else{body.push(h('p',{class:'muted small',style:'margin:10px 0 0'},'Students type their answer. You give the points yourself in Results.'));body.push(rubricBox(q));}
-  card=h('section',{class:'card qcard'},head,body);return card;
+  card=h('section',{class:'card qcard'+(q.bonus?' isbonus':'')},head,body);return card;
 }
 /* the choices of a question or of one part: text, picture, correct answer */
 function optsEditor(o,kind,name,redraw){
@@ -529,8 +535,8 @@ function doPrint(ex,withKey){
   var pa=document.getElementById('printarea');if(!pa){pa=h('div',{id:'printarea'});document.body.appendChild(pa);}pa.innerHTML='';
   var lines=function(n){var d=h('div',{class:'plines'});for(var i=0;i<n;i++)d.appendChild(h('div',{class:'pline'}));return d;};
   var doc=h('div',{class:'pdoc'},h('h1',null,ex.title),h('div',{class:'pmeta'},'Name: ____________________________   Class: ________   Date: ____________'),
-    ex.instructions?h('p',{class:'pinstr'},ex.instructions):null,h('p',{class:'pinstr'},ex.questions.length+' questions · '+ex.questions.reduce(function(t,q){return t+(+q.points||0);},0)+' points · '+ex.minutes+' minutes'));
-  ex.questions.forEach(function(q,i){var box=h('div',{class:'pq'},h('div',null,h('b',null,(i+1)+'. '),h('span',{class:'ptext'},q.text||'')),q.image?h('img',{src:q.image,class:'pimg'}):null);
+    ex.instructions?h('p',{class:'pinstr'},ex.instructions):null,h('p',{class:'pinstr'},ex.questions.length+' questions · '+ex.questions.reduce(function(t,q){return t+(q.bonus?0:(+q.points||0));},0)+' points'+(ex.questions.some(function(q){return q.bonus;})?' + '+ex.questions.reduce(function(t,q){return t+(q.bonus?(+q.points||0):0);},0)+' bonus':'')+' · '+ex.minutes+' minutes'));
+  ex.questions.forEach(function(q,i){var box=h('div',{class:'pq'},h('div',null,h('b',null,(i+1)+'. '),q.bonus?h('b',null,'BONUS ('+q.points+' pt) '):null,h('span',{class:'ptext'},q.text||'')),q.image?h('img',{src:q.image,class:'pimg'}):null);
     if(q.type==='mc'||q.type==='tf')box.appendChild(h('div',{class:'popts'},q.options.map(function(o,j){var im=q.optImages&&q.optImages[j];return h('div',{class:'popt'},h('b',null,'('+letter(j)+') '),o?h('span',{class:'ptext'},o):null,im?h('img',{src:im,class:'poptimg'}):null);})));
     if(q.type==='sa')box.appendChild(lines(5));
     if(q.type==='mcset')(q.parts||[]).forEach(function(p){box.appendChild(h('div',{class:'ppart'},h('div',null,h('b',null,'('+p.label+') '),h('span',{class:'ptext'},p.text),' ('+p.points+' pt)'),
@@ -614,12 +620,12 @@ function refresh(force){if(view!=='results'||!res||refreshing)return;
 function fullOf(a){var f=res.full&&res.full[a.id];return f&&f.updated===a.updated?f:(f&&!a.updated?f:null);}
 function keyOf(q){return q.correct;}
 function scoreOf(a){if(!a.answers){var f=fullOf(a);if(f)a=f;else return a.sum||{total:0,max:0,pending:0};}
-  var auto=0,sa=0,max=0,pending=0;res.exam.questions.forEach(function(q){var p=+q.points||0;max+=p;
+  var auto=0,sa=0,max=0,pending=0;res.exam.questions.forEach(function(q){var p=+q.points||0;if(!q.bonus)max+=p;
   if(q.type==='frq'){(q.parts||[]).forEach(function(pt){var v=a.sa[q.id+'.'+pt.id];if(v==null||v==='')pending++;else sa+=+v||0;});}
   else if(q.type==='sa'){var v=a.sa[q.id];if(v==null||v==='')pending++;else sa+=+v||0;}
   else if(q.type==='mcset'){var A=a.answers[q.id]||{};(q.parts||[]).forEach(function(pt){if(A[pt.id]!=null&&A[pt.id]===pt.correct)auto+=+pt.points||0;});}
   else if(a.answers[q.id]!=null&&a.answers[q.id]===keyOf(q))auto+=p;});
-  return{total:auto+sa,max:max,pending:pending};}
+  var tot=auto+sa;return{total:res.exam.bonusCap?Math.min(tot,max):tot,max:max,pending:pending};}
 function rejoinCode(a){return a.status==='in_progress'&&a.rejoin?String(a.rejoin).split(':')[0]:'';}
 function liveStatus(a){
   if(rejoinCode(a))return['Waiting for rejoin code','warn'];
@@ -727,7 +733,7 @@ function detail(a){
   acts.appendChild(h('span',{class:'spacer'}));acts.appendChild(rm);d.appendChild(acts);
   if(a.status==='unlocked')d.appendChild(h('p',{class:'small',style:'color:var(--warn)'},'Waiting for the student to press “Continue exam”. If they changed computer, they can type the same code and name again.'));
   if(a.violations.length)d.appendChild(h('div',{style:'margin-bottom:10px'},h('b',null,'Left the exam window:'),h('ul',{style:'margin:4px 0'},a.violations.map(function(v){return h('li',null,U.clock(v.t)+' — '+v.reason);}))));
-  res.exam.questions.forEach(function(q,i){var ans=a.answers[q.id];var row=h('div',{class:'ans'},h('div',null,h('b',null,'Q'+(i+1)+'. '),h('span',{dir:'auto'},q.text||'(picture question)'),h('span',{class:'muted small'},'  ('+q.points+' pt)')));
+  res.exam.questions.forEach(function(q,i){var ans=a.answers[q.id];var row=h('div',{class:'ans'},h('div',null,h('b',null,'Q'+(i+1)+'. '),q.bonus?h('span',{class:'bonustag'},'⭐ Bonus'):null,h('span',{dir:'auto'},q.text||'(picture question)'),h('span',{class:'muted small'},'  ('+q.points+' pt'+(q.bonus?' bonus':'')+')')));
     if(q.type==='frq'){var A=ans&&typeof ans==='object'?ans:{};
       (q.parts||[]).forEach(function(pt){var r=A[pt.id]||{},key=q.id+'.'+pt.id;
         var pr=h('div',{style:'margin:10px 0 6px 14px'},h('div',null,h('b',null,'('+pt.label+') '),h('span',{dir:'auto'},pt.text),h('span',{class:'muted small'},'  ('+pt.points+' pt)')));
@@ -759,7 +765,7 @@ function report(){
     var choiceRow=function(o,label,text,get){var cnt=o.options.map(function(){return 0;}),blank=0;use.forEach(function(a){var v=get(a);if(v==null)blank++;else if(cnt[v]!=null)cnt[v]++;});
       var right=o.correct!=null?cnt[o.correct]:0,wrong=-1;cnt.forEach(function(c,j){if(j!==o.correct&&c>0&&(wrong<0||c>cnt[wrong]))wrong=j;});
       rows.push({n:i+1,label:label,text:text,kind:'choice',q:o,cnt:cnt,blank:blank,pct:n?right/n*100:0,wrong:wrong});};
-    if(q.type==='mc'||q.type==='tf')choiceRow(q,'Q'+(i+1),q.text,function(a){return a.answers[q.id];});
+    if(q.type==='mc'||q.type==='tf')choiceRow(q,'Q'+(i+1)+(q.bonus?' ⭐':''),q.text,function(a){return a.answers[q.id];});
     else if(q.type==='mcset')(q.parts||[]).forEach(function(p){choiceRow(p,'Q'+(i+1)+'('+p.label+')',p.text||q.text,function(a){return (a.answers[q.id]||{})[p.id];});});
     else partsOf(ex).filter(function(x){return x.q===q;}).forEach(function(x){var got=0,graded=0,sum=0;use.forEach(function(a){var v=a.sa[x.key];if(v!=null){graded++;sum+=+v;}});
       rows.push({n:i+1,label:x.label,text:x.text||q.text,kind:'written',max:x.points,graded:graded,avg:graded?sum/graded:null,pct:graded&&x.points?sum/graded/x.points*100:null});});});
@@ -820,8 +826,8 @@ function hasWritten(ex){return ex.questions.some(function(q){return q.type==='sa
 function noteBox(a,key,max){var n=a.notes&&a.notes[key];if(!n)return null;
   return h('div',{class:'aisugg'+(n.flag?' flag':'')},h('b',null,(n.flag?'⚠ Check this · ':'')+'Suggested by '+(n.by||'Claude')+': '+(n.p==null?'—':n.p)+' / '+max),n.why?h('div',{dir:'auto'},n.why):null);}
 function partsOf(ex){var out=[];ex.questions.forEach(function(q,i){
-  if(q.type==='sa')out.push({key:q.id,q:q,qn:i+1,label:'Q'+(i+1),text:q.text,points:+q.points||0,rubric:q.rubric||'',mode:'text'});
-  if(q.type==='frq')(q.parts||[]).forEach(function(p){out.push({key:q.id+'.'+p.id,q:q,p:p,qn:i+1,label:'Q'+(i+1)+'('+p.label+')',text:p.text,points:+p.points||0,rubric:p.rubric||'',mode:p.mode||'text'});});});return out;}
+  if(q.type==='sa')out.push({key:q.id,q:q,qn:i+1,label:'Q'+(i+1)+(q.bonus?' ⭐ bonus':''),text:q.text,points:+q.points||0,rubric:q.rubric||'',mode:'text'});
+  if(q.type==='frq')(q.parts||[]).forEach(function(p){out.push({key:q.id+'.'+p.id,q:q,p:p,qn:i+1,label:'Q'+(i+1)+'('+p.label+')'+(q.bonus?' ⭐ bonus':''),text:p.text,points:+p.points||0,rubric:p.rubric||'',mode:p.mode||'text'});});});return out;}
 function cladoText(c){if(c&&c.kind==='cladraw')return U.cladrawText(c);if(!c||!c.top||!c.top.length)return '';function f(id){var t=(c.traits&&c.traits[id]||[]);var s=c.kids&&c.kids[id]?'('+c.kids[id].map(f).join(', ')+')':(c.names&&c.names[id]||'?');return s+(t.length?' [trait on this branch: '+t.join('; ')+']':'');}
   return c.top.length===1?f(c.top[0]):'NOT FULLY JOINED: '+c.top.map(f).join(' | ');}
 function graphText(g,pt){if(!g||!g.items||!g.items.length)return '';var C=['black','blue','red','green'],ax=pt&&pt.axes!==false,A=U.axisSpec(U.gcfg(pt),g.ax);

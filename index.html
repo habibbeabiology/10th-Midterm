@@ -321,7 +321,7 @@ function examScreen(){
   if(L.practice)wrap.insertBefore(h('div',{class:'previewbar practice'},'🎓 PRACTICE — nothing is saved or graded. Try every tool!'),wrap.firstChild);
   else if(L.preview)wrap.insertBefore(h('div',{class:'previewbar'},'👁 PREVIEW — this is what students see. Nothing is saved, the timer is only for show, and leaving the window is not checked.'),wrap.firstChild);
   L.flags=L.flags||{};L.struck=L.struck||{};var flagged=!!L.flags[q.id];
-  m.appendChild(h('div',{class:'row qmeta'},h('span',null,'Question '+(L.cur+1)+' of '+n+' · '+q.points+' point'+(q.points==1?'':'s')),h('span',{class:'spacer'}),
+  m.appendChild(h('div',{class:'row qmeta'},h('span',null,'Question '+(L.cur+1)+' of '+n+' · '+q.points+' point'+(q.points==1?'':'s'),q.bonus?h('span',{class:'bonustag',title:'Extra points: they are added to your score. You can skip this question.'},'⭐ Bonus question — extra points'):null),h('span',{class:'spacer'}),
     h('button',{class:'flagbtn'+(flagged?' on':''),'aria-pressed':flagged?'true':'false',onclick:function(e){L.flags[q.id]=!L.flags[q.id];if(!L.flags[q.id])delete L.flags[q.id];save();
       e.currentTarget.classList.toggle('on',!!L.flags[q.id]);e.currentTarget.textContent=L.flags[q.id]?'🚩 Marked for review':'⚑ Mark for review';var d=document.querySelector('.dot.cur');if(d)d.classList.toggle('flag',!!L.flags[q.id]);}},flagged?'🚩 Marked for review':'⚑ Mark for review')));
   if(L.practice&&q.tip)m.appendChild(h('div',{class:'tipbox'},h('b',null,'💡 How to use this tool: '),q.tip));
@@ -346,10 +346,12 @@ function examScreen(){
   m.appendChild(h('div',{class:'small muted',style:'margin-top:8px'},'Green = answered · 🚩 red corner = marked for review'));
   wrap.appendChild(m);return wrap;
 }
-function submitModal(){var n=L.order.length,miss=[];L.order.forEach(function(id,i){if(!done(id)){var q=qById(id),a=L.answers[id];
+function submitModal(){var n=L.order.length,miss=[];L.order.forEach(function(id,i){if(!done(id)){var q=qById(id),a=L.answers[id];if(q&&q.bonus)return;
     if(q&&q.type==='mcset'&&a){var left=q.parts.filter(function(p){return a[p.id]==null;}).map(function(p){return '('+p.label+')';});miss.push((i+1)+' '+left.join(''));}else miss.push(i+1);}});
-  U.openModal(function(box,close){box.appendChild(h('h2',null,'Submit your exam?'));box.appendChild(h('p',null,'You answered '+(n-miss.length)+' of '+n+' questions.'));
+  U.openModal(function(box,close){box.appendChild(h('h2',null,'Submit your exam?'));box.appendChild(h('p',null,'You answered '+answered()+' of '+n+' questions.'));
     if(miss.length)box.appendChild(h('p',{style:'color:var(--bad);font-weight:600'},'Not answered: '+miss.join(', ')));
+    var bm=[];L.order.forEach(function(id,i){var q=qById(id);if(q&&q.bonus&&!done(id))bm.push(i+1);});
+    if(bm.length)box.appendChild(h('p',{class:'small',style:'font-weight:600'},'⭐ Bonus question'+(bm.length>1?'s':'')+' not answered: '+bm.join(', ')+' (optional — extra points).'));
     var fl=[];L.order.forEach(function(id,i){if(L.flags&&L.flags[id])fl.push(i+1);});
     if(fl.length)box.appendChild(h('p',{style:'color:var(--warn);font-weight:600'},'🚩 Marked for review: '+fl.join(', ')));
     box.appendChild(h('p',{class:'muted'},'After you submit, you cannot change your answers.'));

@@ -96,7 +96,7 @@ const API = {
     if (code && !row) throw new Error('Exam not found');
     if (!code) code = newCode();
     e.code = code;
-    const points = e.questions.reduce((s, q) => s + (+q.points || 0), 0);
+    const points = e.questions.reduce((s, q) => s + (q.bonus ? 0 : (+q.points || 0)), 0);
     putBlob('exam:' + code, JSON.stringify(e));
     const open = row ? sh.getRange(row, 3).getValue() : 'no', released = row ? String(sh.getRange(row, 7).getValue() || '') : '';
     const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now()), released]];
@@ -269,7 +269,7 @@ const API = {
         const ord = opt[key] || options.map((_, j) => j), L = j => 'ABCDEFGH'.charAt(ord.indexOf(j));
         return { got: v != null && v === correct ? 1 : 0, yours: v == null ? null : L(v) + '. ' + String(options[v] || '(picture)'), right: L(correct) + '. ' + String(options[correct] || '(picture)') };
       };
-      const item = { n: i + 1, text: String(q.text || '').slice(0, 300), max: +q.points || 0, type: q.type };
+      const item = { n: i + 1, text: String(q.text || '').slice(0, 300), max: +q.points || 0, type: q.type, bonus: !!q.bonus };
       if (q.type === 'mc' || q.type === 'tf') { const c = choice(q.options || [], q.correct, ans, id); item.points = c.got * item.max; if (level === 'answers') { item.yours = c.yours; item.right = c.right; } }
       else if (q.type === 'mcset') { item.parts = (q.parts || []).map(p => { const c = choice(p.options || [], p.correct, (ans || {})[p.id], id + '.' + p.id);
           const x = { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: c.got * (+p.points || 0) }; if (level === 'answers') { x.yours = c.yours; x.right = c.right; } return x; });
@@ -546,13 +546,14 @@ function answersCell(o) {
 function score(o, m) {
   let auto = 0, sa = 0, max = 0;
   m.questions.forEach(q => {
-    max += q.points;
+    if (!q.bonus) max += q.points;     // a bonus question adds to the score, never to the total
     if (q.type === 'sa') { if (o.sa[q.id] != null) sa += +o.sa[q.id] || 0; }
     else if (q.type === 'frq') (q.parts || []).forEach(p => { const v = o.sa[q.id + '.' + p.id]; if (v != null) sa += +v || 0; });
     else if (q.type === 'mcset') { const a = o.answers[q.id] || {}; (q.parts || []).forEach(p => { if (a[p.id] != null && a[p.id] === p.correct) auto += p.points; }); }
     else if (o.answers[q.id] != null && o.answers[q.id] === q.correct) auto += q.points;
   });
-  return { total: auto + sa, max: max };
+  const total = auto + sa;
+  return { total: m.bonusCap ? Math.min(total, max) : total, max: max };
 }
 function pub(o, m, short) {
   const p = { id: o.id, status: o.status, deadline: o.deadline, warningsUsed: o.warn, warnings: m.warnings, name: o.name, cls: o.cls, ver: o.ver || 0 };
@@ -614,7 +615,7 @@ function studentExam(code) {
     calc: ex.calc !== false, formulas: ex.formulas || 'ap', formulaImage: ex.formulas === 'custom' ? (ex.formulaImage || '') : '',
     access: ex.access === 'roster' ? 'roster' : 'open', shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
     glossary: (ex.glossary || []).slice(0, 150).map(g => ({ t: String(g.t || '').slice(0, 60), d: String(g.d || '').slice(0, 300) })).filter(g => g.t && g.d),
-    questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0,
+    questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0, bonus: q.bonus ? true : undefined,
       optImages: (q.optImages || []).some(Boolean) ? q.optImages : undefined,
       parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, label: p.label, text: p.text, points: +p.points || 0, mode: p.mode || 'text',
         axes: !!p.axes, xLabel: p.xLabel || '', yLabel: p.yLabel || '', xStart: p.xStart, xStep: p.xStep, yStart: p.yStart, yStep: p.yStep, ev: p.ev, taxa: (p.taxa || []).slice(0, 30), cstyle: p.cstyle === 'join' ? 'join' : 'draw' }))
@@ -646,14 +647,14 @@ function loadExam(code) {
   } catch (x) {}
   return JSON.parse(s);
 }
-function forgetExam(code) { const c = CacheService.getScriptCache(); ['meta3:', 'sx:', 'fx:'].forEach(p => c.remove(p + code)); }
+function forgetExam(code) { const c = CacheService.getScriptCache(); ['meta4:', 'meta3:', 'sx:', 'fx:'].forEach(p => c.remove(p + code)); }
 function meta(code) {
-  const c = CacheService.getScriptCache(), k = 'meta3:' + code, s = c.get(k);
+  const c = CacheService.getScriptCache(), k = 'meta4:' + code, s = c.get(k);
   if (s) return JSON.parse(s);
   const ex = loadExam(code); if (!ex) throw new Error('Exam not found');
   const m = { code: code, minutes: +ex.minutes || 60, warnings: +ex.warnings || 0,
-    access: ex.access === 'roster' ? 'roster' : 'open', classes: (ex.classes || []).slice(),
-    questions: ex.questions.map(q => ({ id: q.id, type: q.type, points: +q.points || 0, correct: q.correct, n: (q.options || []).length,
+    access: ex.access === 'roster' ? 'roster' : 'open', classes: (ex.classes || []).slice(), bonusCap: !!ex.bonusCap,
+    questions: ex.questions.map(q => ({ id: q.id, type: q.type, points: +q.points || 0, correct: q.correct, n: (q.options || []).length, bonus: !!q.bonus,
       parts: q.type === 'frq' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0 }))
         : q.type === 'mcset' ? (q.parts || []).map(p => ({ id: p.id, points: +p.points || 0, correct: p.correct, n: (p.options || []).length })) : undefined })) };
   try { c.put(k, JSON.stringify(m), 21600); } catch (x) {}
