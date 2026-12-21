@@ -380,8 +380,7 @@ function pausedScreen(){var msg=h('p',{style:'color:var(--bad)'});
   return h('div',{class:'endscreen'},h('div',{class:'box card'},h('div',{class:'bigicon'},'🔓'),h('h1',null,'You may continue'),h('p',null,'Your teacher allowed you to continue the exam. The timer is running.'),
     h('p',null,h('b',null,'Remember: do not leave the exam window again.')),
     h('button',{class:'btn primary big',onclick:function(){enterFS().then(function(){return U.api('continueExam',{id:L.id});}).then(function(j){L.phase='exam';L.deadline=j.attempt.deadline;L.lastTick=U.now();lastV=Date.now()-1200;lastSave=Date.now();save();render();startTimer();})
-      .catch(function(e){msg.textContent=e.server||e.network?e.message:'Could not go full screen. Click again.';});}},'Continue exam'),msg,
-    h('p',{class:'small muted',style:'margin-top:16px'},'⏱ ',h('span',{id:'timer'},U.fmtLeft(L.deadline-U.now())))));}
+      .catch(function(e){msg.textContent=e.server||e.network?e.message:'Could not go full screen. Click again.';});}},'Continue exam'),msg));}
 function lockedScreen(){return h('div',{class:'endscreen fail'},h('div',{class:'box'},h('div',{class:'bigicon'},'⛔'),h('h1',null,'Exam ended'),
   h('p',null,h('b',null,'You left the exam window. Your exam was stopped and marked as FAIL.')),h('p',null,'Reason: '+(L.kickReason||'left the exam window')),
   h('p',null,'Your answers were sent to your teacher. Raise your hand and wait. Do not close this page.')));}
