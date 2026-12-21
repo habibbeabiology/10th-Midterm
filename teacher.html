@@ -689,7 +689,7 @@ function patchSummary(o){var i;for(i=0;i<res.attempts.length;i++)if(res.attempts
   ['status','deadline','lastSeen','updated','forgiven','rejoin','endMs','violations','cur','held'].forEach(function(k){if(k in o)s[k]=o[k];});
   s.answered=Object.keys(o.answers||{}).length;s.sum=scoreOf(o);}}
 /* ---------- releasing scores to students (they look them up with their PIN on scores.html) ---------- */
-var RELEASE_TXT={score:'Score only',points:'Score and points for each question',answers:'Score, points, their answers and the correct answers'};
+var RELEASE_TXT={score:'Score only',points:'Score and points for each question',answers:'Score, points, their answers, the correct answers and what was expected in written answers (your rubrics)'};
 function scoresLink(){return studentLink()+'scores.html';}
 function releaseBox(ex,list){
   if(ex.access!=='roster')return h('div',{class:'setbox small',style:'margin:10px 0'},'📊 Students can see their scores with their PIN only when the exam uses classes and PINs (“Who takes the exam” in the exam settings). For this exam, tell students their scores yourself or use the CSV.');
@@ -700,7 +700,7 @@ function releaseBox(ex,list){
   var release=function(e){var btn=e.target,warn=[];
     if(pend)warn.push(pend+' student'+(pend===1?' has':'s have')+' written answers you have not graded yet. They will see a score that is not final.');
     if(taking)warn.push(taking+' student'+(taking===1?' is':'s are')+' still taking the exam. They will see their score once they finish.');
-    if(lvl.value==='answers')warn.push('Students will see the correct answers. Don’t do this if another class still has to take this exam.');
+    if(lvl.value==='answers')warn.push('Students will see the correct answers and your rubrics for the written answers. Don’t do this if another class still has to take this exam.');
     if(!warn.length){setRel(lvl.value,btn);return;}
     U.openModal(function(b,c){b.appendChild(h('h2',null,'Release scores now?'));warn.forEach(function(x){b.appendChild(h('p',null,'⚠ '+x));});
       b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Not yet'),h('button',{class:'btn primary',onclick:function(){c();setRel(lvl.value,btn);}},'Release anyway')));});};

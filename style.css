@@ -305,3 +305,10 @@ button.timer.hid:not(.shown):not(:hover){background:var(--bg);color:inherit}
 .bonuschk.on{border-color:#e0b100;background:#fff7d6;color:#7a5a00}
 .qcard.isbonus{border-left:5px solid #e0b100}
 .bonustag{display:inline-block;margin:0 8px;padding:2px 9px;border-radius:99px;background:#fff7d6;color:#7a5a00;border:1px solid #e0b100;font-size:13px;font-weight:700;white-space:nowrap}
+/* score page: written answers */
+.wrbox{margin:8px 0 2px;font-size:14px}
+.wrlabel{font-weight:700;font-size:13px;color:var(--muted);margin:6px 0 3px}
+.wrtext{white-space:pre-wrap;background:#f7f9fb;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.wrpic{max-width:520px;margin:4px 0}
+.expbox{margin-top:8px;background:#ecf7f2;border:1px solid #a8d5c8;border-radius:8px;padding:8px 10px}
+.expbox .wrlabel{color:var(--ok);margin-top:0}

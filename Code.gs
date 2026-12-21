@@ -262,6 +262,14 @@ const API = {
     const byId = {}; ex.questions.forEach(q => { byId[q.id] = q; });
     const out = Object.assign(base, { released: true, level: level, total: fail ? 0 : sc.total, max: sc.max, fail: fail });
     const qs = [];
+    /* a written part, for the fullest release level: the student's own answer and what was expected (the teacher's rubric) */
+    const written = (x, a, rubric, cladoOnly, p) => {
+      if (a.t && String(a.t).trim()) x.yourText = String(a.t).slice(0, 4000);
+      if (!cladoOnly && a.g && a.g.items && a.g.items.length) { x.yourGraph = a.g; if (p) x.gcfg = { axes: p.axes !== false, xLabel: p.xLabel || '', yLabel: p.yLabel || '', xStart: p.xStart, xStep: p.xStep, yStart: p.yStart, yStep: p.yStep, ev: p.ev }; }
+      if (a.c && (a.c.top || a.c.edges || a.c.labels)) x.yourClado = a.c;
+      x.answered = !!(x.yourText || x.yourGraph || x.yourClado);
+      if (rubric && String(rubric).trim()) x.expected = String(rubric).slice(0, 4000);
+    };
     order.forEach((id, i) => {
       const q = byId[id]; if (!q) return;
       const ans = o.answers[id], opt = (o.layout && o.layout.optOrder) || {};
@@ -272,12 +280,19 @@ const API = {
       const item = { n: i + 1, text: String(q.text || '').slice(0, 300), max: +q.points || 0, type: q.type, bonus: !!q.bonus };
       if (q.type === 'mc' || q.type === 'tf') { const c = choice(q.options || [], q.correct, ans, id); item.points = c.got * item.max; if (level === 'answers') { item.yours = c.yours; item.right = c.right; } }
       else if (q.type === 'mcset') { item.parts = (q.parts || []).map(p => {
-          if (p.kind === 'clado') { const v = o.sa[id + '.' + p.id]; if (v == null) pending++; return { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: v == null ? null : +v }; }
+          if (p.kind === 'clado') { const v = o.sa[id + '.' + p.id]; if (v == null) pending++;
+            const x = { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: v == null ? null : +v };
+            if (level === 'answers') written(x, { c: ((ans || {})[p.id] || {}).c }, p.rubric, true);
+            return x; }
           const c = choice(p.options || [], p.correct, (ans || {})[p.id], id + '.' + p.id);
           const x = { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: c.got * (+p.points || 0) }; if (level === 'answers') { x.yours = c.yours; x.right = c.right; } return x; });
         item.points = item.parts.some(x => x.points == null) ? null : item.parts.reduce((t, x) => t + x.points, 0); }
-      else if (q.type === 'sa') { const v = o.sa[id]; if (v == null) { pending++; item.pending = true; } item.points = v == null ? null : +v; }
-      else if (q.type === 'frq') { item.parts = (q.parts || []).map(p => { const v = o.sa[id + '.' + p.id]; if (v == null) pending++; return { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: v == null ? null : +v }; });
+      else if (q.type === 'sa') { const v = o.sa[id]; if (v == null) { pending++; item.pending = true; } item.points = v == null ? null : +v;
+        if (level === 'answers') written(item, { t: typeof ans === 'string' ? ans : '' }, q.rubric); }
+      else if (q.type === 'frq') { item.parts = (q.parts || []).map(p => { const v = o.sa[id + '.' + p.id]; if (v == null) pending++;
+          const x = { label: p.label, text: String(p.text || '').slice(0, 200), max: +p.points || 0, points: v == null ? null : +v };
+          if (level === 'answers') written(x, (ans || {})[p.id] || {}, p.rubric, false, p);
+          return x; });
         item.points = item.parts.some(x => x.points == null) ? null : item.parts.reduce((t, x) => t + x.points, 0); }
       qs.push(item);
     });

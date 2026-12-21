@@ -78,7 +78,7 @@ With **Shuffle question order** on, every student gets their own order. **Keep t
 
 ## Releasing scores to students
 Students do **not** see their score when they submit. When you have checked the exams:
-1. Open the exam's **Results** and, in the box at the top, choose what students may see: *Score only*, *Score and points for each question*, or *Score, points, their answers and the correct answers*. Press **Release scores**. (You are warned if some written answers are not graded yet, if students are still taking the exam, or if you show correct answers.)
+1. Open the exam's **Results** and, in the box at the top, choose what students may see: *Score only*, *Score and points for each question*, or *Score, points, their answers and the correct answers*. The fullest level also shows each written answer (text, graph or cladogram) next to “What was expected”, which is the rubric you wrote for that part, so write rubrics students can read. Press **Release scores**. (You are warned if some written answers are not graded yet, if students are still taking the exam, or if you show correct answers.)
 2. Students open **…/scores.html** (also linked on the exam page and on the practice guide), type the exam code, choose their name and type their **PIN** — the same PIN they used for the exam. PIN cards now say to keep the card for this.
 3. To keep one student's score back (e.g. you still need to talk to them), open the student in Results and tick **🔒 Hold back this student's score**.
 4. **Hide scores again** takes the scores away again at any time.
