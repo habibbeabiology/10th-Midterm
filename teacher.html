@@ -215,7 +215,8 @@ function editView(){
       field('Exam title',h('input',{type:'text',value:exam.title,dir:'auto',oninput:function(e){exam.title=e.target.value;ch();}})),
       field('Time limit (minutes)',h('input',{type:'number',min:'1',max:'600',value:exam.minutes,oninput:function(e){exam.minutes=Math.max(1,parseInt(e.target.value,10)||0);ch();}})),
       field('If a student leaves the exam window',warnSel,'Leaving = switching tab or program, pressing Esc, minimizing, or closing the page.'),
-      h('div',null,h('label',{class:'check'},h('input',{type:'checkbox',checked:exam.shuffleQ,onchange:function(e){exam.shuffleQ=e.target.checked;ch();}}),'Shuffle question order for each student'),
+      h('div',null,h('label',{class:'check'},h('input',{type:'checkbox',checked:exam.shuffleQ,onchange:function(e){exam.shuffleQ=e.target.checked;ch();render();}}),'Shuffle question order for each student'),
+        exam.shuffleQ?h('label',{class:'check',style:'margin-left:26px'},h('input',{type:'checkbox',checked:exam.frqLast!==false,onchange:function(e){if(e.target.checked)delete exam.frqLast;else exam.frqLast=false;ch();}}),'Keep the FRQs together at the end (they are shuffled among themselves)'):null,
         h('label',{class:'check'},h('input',{type:'checkbox',checked:exam.shuffleO,onchange:function(e){exam.shuffleO=e.target.checked;ch();}}),'Shuffle answer choices'))),
     field('Instructions for students (optional)',h('textarea',{dir:'auto',value:exam.instructions,placeholder:'e.g. Answer all questions. Show your work for calculations.',oninput:function(e){exam.instructions=e.target.value;ch();}})),
     accessBox(),toolsBox(),glossaryBox()));

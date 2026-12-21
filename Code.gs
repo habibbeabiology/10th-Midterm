@@ -623,7 +623,7 @@ function studentExam(code) {
   const b = {
     code: code, title: ex.title, instructions: ex.instructions || '', minutes: +ex.minutes, warnings: +ex.warnings || 0,
     calc: ex.calc !== false, formulas: ex.formulas || 'ap', formulaImage: ex.formulas === 'custom' ? (ex.formulaImage || '') : '',
-    access: ex.access === 'roster' ? 'roster' : 'open', shuffleQ: !!ex.shuffleQ, shuffleO: !!ex.shuffleO,
+    access: ex.access === 'roster' ? 'roster' : 'open', shuffleQ: !!ex.shuffleQ, frqLast: ex.frqLast === false ? false : true, shuffleO: !!ex.shuffleO,
     glossary: (ex.glossary || []).slice(0, 150).map(g => ({ t: String(g.t || '').slice(0, 60), d: String(g.d || '').slice(0, 300) })).filter(g => g.t && g.d),
     questions: ex.questions.map(q => ({ id: q.id, type: q.type, text: q.text, image: q.image || '', options: q.options || [], points: +q.points || 0, bonus: q.bonus ? true : undefined,
       optImages: (q.optImages || []).some(Boolean) ? q.optImages : undefined,

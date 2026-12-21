@@ -73,6 +73,9 @@ Each exam has a **Calculator (scientific)** switch and a **Formula sheet** choic
 - **Time warnings**: a banner at 10 minutes and at 5 minutes left.
 - **Glossary**: in the exam settings, write one term per line, like `allele = one version of a gene`. These words are underlined in the questions; students tap them to see the meaning. Don't explain answers here.
 
+## Question order
+With **Shuffle question order** on, every student gets their own order. **Keep the FRQs together at the end** (on by default) puts all free-response questions last, shuffled among themselves; everything else (multiple choice, sets, short answer) is shuffled before them. **Shuffle answer choices** shuffles the choices of every multiple-choice question and of every part of a set. With shuffling off, students see your order.
+
 ## Releasing scores to students
 Students do **not** see their score when they submit. When you have checked the exams:
 1. Open the exam's **Results** and, in the box at the top, choose what students may see: *Score only*, *Score and points for each question*, or *Score, points, their answers and the correct answers*. Press **Release scores**. (You are warned if some written answers are not graded yet, if students are still taking the exam, or if you show correct answers.)

@@ -111,6 +111,12 @@ function practiceLeft(reason){var now=Date.now();if(warnOpen||now-lastV<1500)ret
     box.appendChild(h('button',{class:'btn primary big',onclick:function(){enterFS().catch(function(){}).then(function(){warnOpen=false;close();lastV=Date.now()-1200;});}},'Back to the practice'));
   },{solid:true});}
 
+/* question order for one student: shuffled if the teacher asks; FRQs stay together at the end (shuffled among themselves) unless the teacher turns that off */
+function questionOrder(E){var ids=E.questions.map(function(q){return q.id;});if(!E.shuffleQ)return ids;
+  if(E.frqLast===false)return shuffle(ids);
+  var frq=E.questions.filter(function(q){return q.type==='frq';}).map(function(q){return q.id;}),rest=E.questions.filter(function(q){return q.type!=='frq';}).map(function(q){return q.id;});
+  return shuffle(rest).concat(shuffle(frq));}
+
 /* ---------- timer: hidden until the student points at it or clicks it ---------- */
 function timerBtn(){var shown=!!(L&&L.showTimer),left=L.deadline-U.now();
   return h('button',{id:'timer',type:'button',class:'timer hid'+(shown?' shown':'')+(left<5*60000?' low':''),'aria-pressed':shown?'true':'false',
@@ -246,7 +252,7 @@ function startScreen(){
     else if(!name.value.trim()){msg.textContent='Please type your name.';name.focus();return;}if(!agree.checked){msg.textContent='Please tick “I understand the rules”.';return;}
     if(!(document.fullscreenEnabled||document.webkitFullscreenEnabled)){msg.textContent='This browser cannot go full screen. Please use Google Chrome or Microsoft Edge.';return;}
     btn.disabled=true;btn.textContent='Starting…';msg.textContent='';
-    var tok=U.uid()+U.uid();var order=E.questions.map(function(q){return q.id;});if(E.shuffleQ)order=shuffle(order);
+    var tok=U.uid()+U.uid();var order=questionOrder(E);
     var optOrder={};E.questions.forEach(function(q){if(q.type==='mc'){var idx=q.options.map(function(_,i){return i;});optOrder[q.id]=E.shuffleO?shuffle(idx):idx;}
       if(q.type==='mcset')(q.parts||[]).forEach(function(p){var ix=(p.options||[]).map(function(_,i){return i;});optOrder[q.id+'.'+p.id]=E.shuffleO?shuffle(ix):ix;});});
     enterFS().then(function(){return patient('start',{code:E.code,name:name.value.trim(),cls:cls.value.trim(),sid:roster?nameSel.value:undefined,pin:roster?pin.value.trim():undefined,layout:{order:order,optOrder:optOrder,tok:tok},rejoinCode:rcode.value.replace(/\D/g,'')},function(){msg.textContent='The server is busy. Trying again… (do not close this page)';});}).then(function(j){
@@ -423,7 +429,7 @@ if(PRACTICE){U.app().innerHTML='';var sc=document.createElement('script');sc.src
   document.body.appendChild(sc);}
 else if(PREVIEW){E=U.fetchStore('examPreview');
   if(!E){U.app().innerHTML='';U.app().appendChild(h('div',{class:'start'},h('div',{class:'card'},h('h1',null,'Nothing to preview'),h('p',null,'Open the preview from the exam editor on the teacher page.'))));}
-  else{var po=E.questions.map(function(q){return q.id;});if(E.shuffleQ)po=shuffle(po);var oo={};E.questions.forEach(function(q){if(q.type==='mc'){var ix=q.options.map(function(_,i){return i;});oo[q.id]=E.shuffleO?shuffle(ix):ix;}
+  else{var po=questionOrder(E);var oo={};E.questions.forEach(function(q){if(q.type==='mc'){var ix=q.options.map(function(_,i){return i;});oo[q.id]=E.shuffleO?shuffle(ix):ix;}
       if(q.type==='mcset')(q.parts||[]).forEach(function(p){var px=(p.options||[]).map(function(_,i){return i;});oo[q.id+'.'+p.id]=E.shuffleO?shuffle(px):px;});});
     L={preview:true,id:'preview',code:'PREVIEW',order:po,optOrder:oo,answers:{},cur:0,deadline:Date.now()+(+E.minutes||60)*60000,lastTick:Date.now(),warningsUsed:0,phase:'exam',name:'Teacher preview',flags:{},struck:{}};
     render();startTimer();}}
