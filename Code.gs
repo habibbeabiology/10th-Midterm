@@ -9,13 +9,13 @@
 
 const TAB = { EXAMS: 'Exams', RESULTS: 'Results', DATA: 'Data (do not edit)', ROSTER: 'Classes' };
 const ROSTER_COLS = ['Student ID', 'Class', 'Name', 'PIN', 'Extra minutes'];
-const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated', 'Scores released'];
+const EXAM_COLS = ['Code', 'Title', 'Open', 'Questions', 'Points', 'Updated', 'Scores released', 'Curve'];
 const RES_COLS = ['Attempt ID', 'Exam code', 'Student', 'Class', 'Status', 'Score', 'Max', 'Result', 'Times left window',
   'Started', 'Ended', 'Deadline ms', 'Updated ms', 'Answers', 'Violations', 'Short answer points', 'Forgiven',
-  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number', 'Rejoin code', 'Grading notes', 'Score held back'];
+  'Warnings used', 'Name key', 'Start ms', 'End ms', 'Current question', 'Last seen ms', 'Reconnects', 'Layout', 'Save number', 'Rejoin code', 'Grading notes', 'Score held back', 'Ended by teacher'];
 const R = { id: 0, exam: 1, name: 2, cls: 3, status: 4, score: 5, max: 6, result: 7, left: 8, started: 9, ended: 10,
   deadline: 11, updated: 12, answers: 13, viol: 14, sa: 15, forgiven: 16, warn: 17, key: 18, startMs: 19, endMs: 20,
-  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25, rejoin: 26, notes: 27, held: 28 };
+  cur: 21, lastSeen: 22, reconn: 23, layout: 24, ver: 25, rejoin: 26, notes: 27, held: 28, byTeacher: 29 };
 const RELEASE = ['score', 'points', 'answers'];   // what students may see once the teacher releases the scores
 const AWAY_MS = 60000;   // a silence longer than this counts as a power/internet cut (the timer is paused for it)
 const ONLINE_MS = 90000; // an attempt heard from within this time is still open on its computer
@@ -57,7 +57,7 @@ function withLock(fn) {
 
 /* Only these take the shared lock. A student's saves write only that student's own row, and rows are never
    moved or deleted while exams run, so 70 students can save at the same time without waiting for each other. */
-const WRITES = ['setRelease', 'teacherBulk', 'rosterSetExtra', 'rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
+const WRITES = ['setRelease', 'setCurve', 'teacherBulk', 'rosterSetExtra', 'rosterSave', 'rosterDeleteClass', 'rosterNewPin', 'setPassword', 'changePassword', 'saveExam', 'setOpen', 'deleteExam', 'teacherUpdate',
   'start'];
 
 /* ------------------------------------------------------------------ API */
@@ -99,7 +99,8 @@ const API = {
     const points = e.questions.reduce((s, q) => s + (q.bonus ? 0 : (+q.points || 0)), 0);
     putBlob('exam:' + code, JSON.stringify(e));
     const open = row ? sh.getRange(row, 3).getValue() : 'no', released = row ? String(sh.getRange(row, 7).getValue() || '') : '';
-    const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now()), released]];
+    const curve = row ? String(sh.getRange(row, 8).getValue() || '') : '';
+    const vals = [[code, cell(e.title), open || 'no', e.questions.length, points, String(Date.now()), released, curve]];
     if (row) sh.getRange(row, 1, 1, EXAM_COLS.length).setValues(vals);
     else sh.getRange(sh.getLastRow() + 1, 1, 1, EXAM_COLS.length).setValues(vals);
     forgetExam(code);
@@ -123,6 +124,16 @@ const API = {
     sh.getRange(row, 7).setValue(level);
     return { released: level };
   },
+  /* The curve students see on their score page: null = no curve, or {type:'sqrt', k, target} (percent becomes k × √percent) */
+  setCurve(r) {
+    auth(r);
+    const sh = tab(TAB.EXAMS, EXAM_COLS), row = findRow(sh, 0, String(r.code));
+    if (!row) throw new Error('Exam not found');
+    const c = r.curve, k = c ? +c.k : 0;
+    const curve = c && c.type === 'sqrt' && k > 0 && k <= 20 ? { type: 'sqrt', k: k, target: Math.max(0, Math.min(100, +c.target || 0)) } : null;
+    sh.getRange(row, 8).setValue(curve ? JSON.stringify(curve) : '');
+    return { curve: curve };
+  },
   deleteExam(r) {
     auth(r);
     const code = String(r.code);
@@ -145,15 +156,16 @@ const API = {
     const er = findRow(tab(TAB.EXAMS, EXAM_COLS), 0, code);
     const open = er ? tab(TAB.EXAMS, EXAM_COLS).getRange(er, 3).getValue() === 'yes' : false;
     const rel = er ? String(tab(TAB.EXAMS, EXAM_COLS).getRange(er, 7).getValue()) : '', released = RELEASE.indexOf(rel) >= 0 ? rel : '';
+    const curve = er ? readCurve(tab(TAB.EXAMS, EXAM_COLS), er) : null;
     const list = examRows(code).map(fromRow);
-    if (!r.lite) return { exam: ex, open: open, released: released, attempts: list };
+    if (!r.lite) return { exam: ex, open: open, released: released, curve: curve, attempts: list };
     /* the automatic refresh: a small summary per student, no answers (the teacher page asks for one student's answers when needed) */
     const m = meta(code);
-    return { open: open, released: released, attempts: list.map(o => {
+    return { open: open, released: released, curve: curve, attempts: list.map(o => {
       const sc = score(o, m); let pending = 0;
       m.questions.forEach(q => { if (q.type === 'sa' && o.sa[q.id] == null) pending++; (q.parts || []).forEach(p => { if (handGraded(q, p) && o.sa[q.id + '.' + p.id] == null) pending++; }); });
       return { id: o.id, name: o.name, cls: o.cls, status: o.status, deadline: o.deadline, lastSeen: o.lastSeen, updated: o.updated, cur: o.cur,
-        reconnects: o.reconnects, rejoin: o.rejoin, key: o.key, startMs: o.startMs, endMs: o.endMs, forgiven: o.forgiven, violations: o.violations, held: o.held,
+        reconnects: o.reconnects, rejoin: o.rejoin, key: o.key, startMs: o.startMs, endMs: o.endMs, forgiven: o.forgiven, violations: o.violations, held: o.held, endedByTeacher: o.endedByTeacher,
         answered: Object.keys(o.answers || {}).length, sum: { total: sc.total, max: sc.max, pending: pending } };
     }) };
   },
@@ -176,6 +188,10 @@ const API = {
       o.deadline = Math.max(o.deadline, Date.now()) + Math.max(1, Math.min(240, +c.addMinutes || 0)) * 60000;
     }
     if (c.notes) setNotes(o, m, c.notes);
+    if (c.finish) {   // the teacher ends the exam of a student who never finished it (e.g. 'Allowed to continue' but never came back)
+      if (['in_progress', 'unlocked'].indexOf(o.status) < 0) throw new Error('This exam has already ended.');
+      o.status = 'timeup'; o.endMs = o.lastSeen || Date.now(); o.endedByTeacher = true; o.rejoin = '';
+    }
     if (c.unlock) {
       if (['kicked', 'timeup', 'submitted'].indexOf(o.status) < 0 && o.status !== 'unlocked') throw new Error('This student is still taking the exam.');
       const extra = Math.max(0, +c.extraMinutes || 0) * 60000;
@@ -261,6 +277,8 @@ const API = {
     const order = (o.layout && o.layout.order && o.layout.order.length ? o.layout.order : ex.questions.map(q => q.id));
     const byId = {}; ex.questions.forEach(q => { byId[q.id] = q; });
     const out = Object.assign(base, { released: true, level: level, total: fail ? 0 : sc.total, max: sc.max, fail: fail });
+    const curve = readCurve(sh, row);
+    if (curve && !fail && sc.max) { const cp = curvePct(sc.total, sc.max, curve.k); out.curved = { pct: cp, total: Math.round(cp * sc.max / 10) / 10 }; }
     const qs = [];
     /* a written part, for the fullest release level: the student's own answer and what was expected (the teacher's rubric) */
     const written = (x, a, rubric, cladoOnly, p) => {
@@ -537,7 +555,7 @@ function fromRow(v) {
     bigAnswers: v[R.answers] === '#blob', violations: parse(v[R.viol], []), sa: parse(v[R.sa], {}), forgiven: v[R.forgiven] === 'yes',
     warn: +v[R.warn] || 0, deadline: +v[R.deadline] || 0, updated: +v[R.updated] || 0, key: String(v[R.key]),
     startMs: +v[R.startMs] || 0, endMs: v[R.endMs] === '' ? '' : (+v[R.endMs] || ''),
-    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0, rejoin: String(v[R.rejoin] || ''), notes: parse(v[R.notes], {}), held: v[R.held] === 'yes' };
+    cur: +v[R.cur] || 0, lastSeen: +v[R.lastSeen] || 0, reconnects: +v[R.reconn] || 0, layout: parse(v[R.layout], null), ver: +v[R.ver] || 0, rejoin: String(v[R.rejoin] || ''), notes: parse(v[R.notes], {}), held: v[R.held] === 'yes', endedByTeacher: v[R.byTeacher] === 'yes' };
 }
 function toRow(o, m) {
   const s = score(o, m);
@@ -553,6 +571,7 @@ function toRow(o, m) {
   row[R.cur] = String(o.cur || 0); row[R.lastSeen] = String(o.lastSeen || ''); row[R.reconn] = String(o.reconn != null ? o.reconn : (o.reconnects || 0));
   row[R.layout] = o.layout ? JSON.stringify(o.layout) : ''; row[R.ver] = String(o.ver || 0); row[R.rejoin] = o.rejoin || ''; row[R.notes] = o.notes && Object.keys(o.notes).length ? JSON.stringify(o.notes) : '';
   row[R.held] = o.held ? 'yes' : '';
+  row[R.byTeacher] = o.endedByTeacher ? 'yes' : '';
   return row;
 }
 /* A Sheets cell holds 50,000 characters; answers with several graphs can be bigger, so those go to the Data tab. */
@@ -561,6 +580,14 @@ function answersCell(o) {
   if (j.length > 45000) { withLock(() => putBlob('ans:' + o.id, j)); o.bigAnswers = true; return '#blob'; }
   if (o.bigAnswers) { withLock(() => deleteBlob('ans:' + o.id)); o.bigAnswers = false; }
   return j;
+}
+/* square-root curve: the percent becomes k × √percent, never lower than before, at most 100 (the teacher page uses the same formula) */
+function curvePct(total, max, k) {
+  const p = Math.max(0, total) / max * 100;
+  return Math.round(Math.min(100, Math.max(p, k * Math.sqrt(p))) * 10) / 10;
+}
+function readCurve(sh, row) {
+  try { const c = JSON.parse(String(sh.getRange(row, 8).getValue() || '') || 'null'); return c && c.type === 'sqrt' && +c.k > 0 ? c : null; } catch (e) { return null; }
 }
 function score(o, m) {
   let auto = 0, sa = 0, max = 0;

@@ -84,6 +84,15 @@ Students do **not** see their score when they submit. When you have checked the 
 4. **Hide scores again** takes the scores away again at any time.
 This works for exams where students sign in with class + PIN. For exams with "anyone with the code", give students their scores yourself.
 
+## Curving scores
+In an exam's **Results**, the **📈 Curve** box above the release box curves the scores. Choose **Square root curve** and type the class average you want (for example 73). The site picks the curve that gives that average: each student's percent becomes k × √percent. Nobody's score goes down, nobody passes 100%, and the order of students stays the same. Students who left the window (FAIL) are not counted. Click **Save curve**.
+- The table shows each student's curved percent under their score. The CSV gets two more columns: **Curved score** and **Curved percent**.
+- On the score page, students see their curved score, with their score before the curve under it.
+- If you change points after saving the curve, the box tells you the new average. Click **Save changes** to fit the curve again.
+- To remove the curve, choose **No curve** and save.
+
+Students marked "Taking the exam" or "Allowed to continue" can't see a score. Click **End their exams** (or **⏹ End this student's exam** in one student's row) to end these exams with the answers saved so far. Only do this when nobody is still taking the exam.
+
 ## Adding questions to an existing exam
 Open the exam in the editor and click **+ Add questions from a file** (next to the other "+ …" buttons). Choose any questions file (an import file, or one made with ⤓ Export). Tick the questions you want; questions that are already in the exam are unticked and marked “already in exam”. They are added at the end; your exam’s title, time, classes and settings stay the same. Glossary terms from the file that your exam does not have can be added too. Press **Save exam** afterwards.
 

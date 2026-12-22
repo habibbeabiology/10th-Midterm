@@ -642,6 +642,7 @@ function liveStatus(a){
   if(a.status==='in_progress'){var gone=U.now()-(a.lastSeen||a.updated||0);
     if(gone>60000)return['No connection · last seen '+Math.round(gone/60000)+' min ago','bad'];
     if(U.now()>a.deadline+120000)return['Did not submit','bad'];}
+  if(a.status==='timeup'&&a.endedByTeacher)return['Ended by teacher','ok'];
   return STATUS[a.status]||[a.status,''];}
 function resultsView(){
   var w=h('div',{class:'wrap',style:'max-width:1150px'}),ex=res.exam,list=res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);});
@@ -676,7 +677,7 @@ function resultsView(){
     var scoreCell=fail?h('span',{class:'wrong'},'FAIL'):h('span',null,s.total+' / '+s.max,s.pending?h('div',{class:'small muted'},s.pending+' to grade'):null);
     tb.appendChild(h('tr',null,h('td',{'data-l':'Student'},h('b',{dir:'auto'},a.name),h('div',{class:'small muted',dir:'auto'},a.cls||'')),
       h('td',null,h('span',{class:'badge '+st[1]},st[0]),rejoinCode(a)?h('div',{class:'small'},'Code: ',h('b',null,rejoinCode(a))):a.status==='in_progress'?h('div',{class:'small muted'},U.fmtLeft(a.deadline-U.now())+' left · question '+((a.cur||0)+1)):null,a.reconnects?h('div',{class:'small muted'},'Came back after a cut '+a.reconnects+'×'):null,a.forgiven?h('div',{class:'small muted'},'Forgiven'):null,a.held&&res.released?h('div',{class:'small',style:'color:var(--warn)'},'🔒 Score held back'):null),
-      h('td',null,scoreCell),h('td',null,fail?'0%':(s.max?Math.round(s.total/s.max*1000)/10+'%':'')),
+      h('td',null,scoreCell),h('td',null,fail?'0%':(s.max?Math.round(s.total/s.max*1000)/10+'%':''),(function(){var cv=curvedOf(a);return cv?h('div',{class:'small',style:'color:var(--ok);font-weight:700',title:'After the curve: '+cv.total+' / '+s.max},'→ '+cv.pct+'% curved'):null;})()),
       h('td',null,a.violations.length?h('span',{class:'wrong'},a.violations.length+'×'):'0'),
       h('td',{class:'small muted'},U.clock(a.startMs)+' → '+(a.endMs?U.clock(a.endMs):'…')),
       h('td',null,h('button',{class:'btn small',onclick:function(){openRow[a.id]=!openRow[a.id];render();}},openRow[a.id]?'Hide':'Open'))));
@@ -686,11 +687,49 @@ function resultsView(){
   return w;
 }
 function patchSummary(o){var i;for(i=0;i<res.attempts.length;i++)if(res.attempts[i].id===o.id){var s=res.attempts[i];
-  ['status','deadline','lastSeen','updated','forgiven','rejoin','endMs','violations','cur','held'].forEach(function(k){if(k in o)s[k]=o[k];});
+  ['status','deadline','lastSeen','updated','forgiven','rejoin','endMs','violations','cur','held','endedByTeacher'].forEach(function(k){if(k in o)s[k]=o[k];});
   s.answered=Object.keys(o.answers||{}).length;s.sum=scoreOf(o);}}
 /* ---------- releasing scores to students (they look them up with their PIN on scores.html) ---------- */
 var RELEASE_TXT={score:'Score only',points:'Score and points for each question',answers:'Score, points, their answers, the correct answers and what was expected in written answers (your rubrics)'};
 function scoresLink(){return studentLink()+'scores.html';}
+/* ---------- curve: each student's percent becomes k × √percent (never lower, at most 100); k is chosen so the class average hits the target ---------- */
+function curvePct(total,max,k){var p=Math.max(0,total)/max*100;return Math.round(Math.min(100,Math.max(p,k*Math.sqrt(p)))*10)/10;}
+function curveRaw(list){return list.filter(function(a){return !(a.status==='kicked'&&!a.forgiven);}).map(function(a){var s=scoreOf(a);return s.max?{total:s.total,max:s.max}:null;}).filter(Boolean);}
+function curveAvg(raw,k){if(!raw.length)return 0;return raw.reduce(function(t,r){return t+(k?curvePct(r.total,r.max,k):r.total/r.max*100);},0)/raw.length;}
+function curveK(raw,target){var lo=0,hi=20;if(curveAvg(raw,hi)<target)return hi;for(var i=0;i<60;i++){var m=(lo+hi)/2;if(curveAvg(raw,m)<target)lo=m;else hi=m;}return Math.round(hi*10000)/10000;}
+function curvedOf(a){var c=res.curve,s=scoreOf(a);if(!c||!s.max||(a.status==='kicked'&&!a.forgiven))return null;var cp=curvePct(s.total,s.max,c.k);return{pct:cp,total:Math.round(cp*s.max/10)/10};}
+function r1(x){return Math.round(x*10)/10;}
+function curveBox(ex,list){
+  var raw=curveRaw(list),c=res.curve;
+  var sel=h('select',{style:'width:auto'},h('option',{value:''},'No curve'),h('option',{value:'sqrt'},'Square root curve'));sel.value=c?'sqrt':'';
+  var tgt=h('input',{type:'number',min:'1',max:'100',step:'0.5',value:String(c?c.target:73),style:'width:78px'});
+  var info=h('div',{class:'small',style:'margin-top:6px'});
+  var stats=function(k){if(!raw.length)return'no scores yet';var v=raw.map(function(r){return k?curvePct(r.total,r.max,k):r.total/r.max*100;});
+    return 'average '+r1(curveAvg(raw,k))+'%, lowest '+r1(Math.min.apply(null,v))+'%, highest '+r1(Math.max.apply(null,v))+'%';};
+  var show=function(){info.innerHTML='';if(!sel.value){tgt.disabled=true;info.appendChild(h('span',{class:'muted'},'Now: '+stats(0)+' ('+raw.length+' students).'));return;}
+    tgt.disabled=false;var t=+tgt.value||0,k=curveK(raw,t);
+    info.appendChild(h('div',null,'Now: '+stats(0)+'.'));
+    info.appendChild(h('div',null,h('b',null,'With this curve: '+stats(k)+'.')));
+    info.appendChild(h('div',{class:'muted'},'Each student’s percent becomes '+k.toFixed(2)+' × √percent. Example: 40% → '+curvePct(40,100,k)+'%, 60% → '+curvePct(60,100,k)+'%. Nobody’s score goes down and the order of students stays the same. Students who left the window (FAIL) are not counted.'));
+    if(t<=curveAvg(raw,0))info.appendChild(h('div',{style:'color:var(--warn)'},'⚠ The class average is already '+r1(curveAvg(raw,0))+'%. Choose a higher average.'));};
+  sel.onchange=show;tgt.oninput=show;show();
+  var save=function(e){var btn=e.target,t=+tgt.value||0,curve=sel.value?{type:'sqrt',k:curveK(raw,t),target:t}:null;
+    if(curve&&t<=curveAvg(raw,0)){U.alertBox('Choose a higher average','The class average is already '+r1(curveAvg(raw,0))+'%.');return;}
+    var d=busy(btn,'Saving…');api('setCurve',{code:ex.code,curve:curve}).then(function(j){d();res.curve=j.curve;lastSig='';render();},function(err){d();fail(err);});};
+  var box=h('div',{class:'setbox',style:'margin:10px 0'},h('div',{class:'row',style:'gap:10px'},h('b',null,'📈 Curve'),sel,h('span',{class:'small'},'Class average after the curve:'),tgt,h('span',{class:'small'},'%'),
+    h('button',{class:'btn small primary',onclick:save},c?'Save changes':'Save curve'),c?h('span',{class:'small',style:'color:var(--ok)'},'✓ Saved: square root curve, average '+c.target+'%'):null),info);
+  if(c&&raw.length){var now=r1(curveAvg(raw,c.k));if(Math.abs(now-c.target)>=0.5)box.appendChild(h('div',{class:'small',style:'margin-top:6px;color:var(--warn)'},
+    '⚠ Scores changed since you saved the curve, so the class average with it is now '+now+'% (not '+c.target+'%). Click “Save changes” to fit the curve again.'));}
+  box.appendChild(h('div',{class:'small muted',style:'margin-top:4px'},'Students see the curved score on their score page, with their score before the curve under it. The table and the CSV show both.'));
+  return box;}
+function endUnfinished(list,btn){
+  var left=list.filter(function(a){return a.status==='in_progress'||a.status==='unlocked';});
+  U.openModal(function(b,c){b.appendChild(h('h2',null,'End '+left.length+' unfinished exam'+(left.length===1?'':'s')+'?'));
+    b.appendChild(h('p',null,'These exams end now with the answers saved so far. Only do this when nobody is still taking the exam.'));
+    b.appendChild(h('p',{class:'small'},left.map(function(a){return a.name;}).join(' · ')));
+    var go=h('button',{class:'btn primary',onclick:function(){go.disabled=true;var i=0;(function next(){if(i>=left.length){c();refresh(true);return;}var a=left[i++];go.textContent='Ending '+i+' of '+left.length+'…';
+      api('teacherUpdate',{id:a.id,changes:{finish:true}}).then(function(j){if(j.attempt){res.full[a.id]=j.attempt;patchSummary(j.attempt);}next();},function(){next();});})();}},'End them now');
+    b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Cancel'),go));});}
 function releaseBox(ex,list){
   if(ex.access!=='roster')return h('div',{class:'setbox small',style:'margin:10px 0'},'📊 Students can see their scores with their PIN only when the exam uses classes and PINs (“Who takes the exam” in the exam settings). For this exam, tell students their scores yourself or use the CSV.');
   var rel=res.released||'',lvl=h('select',{style:'width:auto'},['score','points','answers'].map(function(k){return h('option',{value:k},RELEASE_TXT[k]);}));lvl.value=rel||'points';
@@ -706,13 +745,18 @@ function releaseBox(ex,list){
       b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Not yet'),h('button',{class:'btn primary',onclick:function(){c();setRel(lvl.value,btn);}},'Release anyway')));});};
   var linkRow=h('div',{class:'row',style:'margin-top:8px;gap:8px'},h('span',{class:'small'},'Students check their score here with their PIN:'),h('code',{class:'small'},scoresLink()),
     h('button',{class:'btn small',onclick:function(e){var b=e.target;navigator.clipboard.writeText(scoresLink()).then(function(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1500);},function(){});}},'Copy'));
-  if(!rel)return h('div',{class:'setbox relbox',style:'margin:10px 0'},h('div',{class:'row',style:'gap:10px'},h('b',null,'🔒 Scores are hidden from students.'),h('span',{class:'small muted'},'Check the exams first, then release:'),lvl,
-      h('button',{class:'btn primary',onclick:release},'Release scores')),linkRow);
-  return h('div',{class:'setbox relbox',style:'margin:10px 0;background:var(--ok2)'},h('div',{class:'row',style:'gap:10px'},h('b',null,'✅ Scores are released to students'),h('span',{class:'small'},'('+RELEASE_TXT[rel]+(held?' · '+held+' held back':'')+')'),
+  var left=list.filter(function(a){return a.status==='in_progress'||a.status==='unlocked';});
+  var endRow=left.length?h('div',{class:'setbox small',style:'margin:10px 0;background:var(--warn2)'},h('div',{class:'row',style:'gap:10px'},
+    h('span',null,'⏳ '+left.length+' student'+(left.length===1?' is':'s are')+' still marked “Taking the exam” or “Allowed to continue”. They can’t see a score until their exam ends.'),
+    h('button',{class:'btn small',onclick:function(e){endUnfinished(list,e.target);}},'End their exams'))):null;
+  var wrapBox=function(x){return h('div',null,endRow,curveBox(ex,list),x);};
+  if(!rel)return wrapBox(h('div',{class:'setbox relbox',style:'margin:10px 0'},h('div',{class:'row',style:'gap:10px'},h('b',null,'🔒 Scores are hidden from students.'),h('span',{class:'small muted'},'Check the exams first, then release:'),lvl,
+      h('button',{class:'btn primary',onclick:release},'Release scores')),linkRow));
+  return wrapBox(h('div',{class:'setbox relbox',style:'margin:10px 0;background:var(--ok2)'},h('div',{class:'row',style:'gap:10px'},h('b',null,'✅ Scores are released to students'),h('span',{class:'small'},'('+RELEASE_TXT[rel]+(held?' · '+held+' held back':'')+')'),
       h('span',{class:'spacer'}),h('span',{class:'small'},'Change to:'),lvl,h('button',{class:'btn small',onclick:function(e){if(lvl.value!==rel)release(e);}},'Update'),
-      h('button',{class:'btn small danger',onclick:function(e){setRel('',e.target);}},'Hide scores again')),linkRow);}
+      h('button',{class:'btn small danger',onclick:function(e){setRel('',e.target);}},'Hide scores again')),linkRow));}
 function update(a,changes,btn){
-  var f=fullOf(a)||a,instant=!changes.remove&&!changes.unlock;
+  var f=fullOf(a)||a,instant=!changes.remove&&!changes.unlock&&!changes.finish;
   if(instant){   // show it at once; save in the background
     if(changes.sa){f.sa=Object.assign({},f.sa);for(var k in changes.sa){if(changes.sa[k]===null)delete f.sa[k];else f.sa[k]=+changes.sa[k];}}
     if('forgiven' in changes){f.forgiven=!!changes.forgiven;a.forgiven=f.forgiven;}
@@ -735,7 +779,9 @@ function detail(a){
     acts.appendChild(h('span',{class:'row',style:'gap:6px'},h('button',{class:'btn primary small',onclick:function(e){update(a,{unlock:true,extraMinutes:+extra.value||0},e.target);}},'Let student continue'),'+',extra,h('span',{class:'small'},'extra min')));
   }
   if(a.status==='in_progress'||a.status==='unlocked'){var more=h('input',{type:'number',min:'1',max:'120',value:'10',style:'width:72px'});
-    acts.appendChild(h('span',{class:'row',style:'gap:6px'},h('button',{class:'btn small',onclick:function(e){update(a,{addMinutes:+more.value||10},e.target);}},'⏱ Give extra time'),'+',more,h('span',{class:'small'},'min')));}
+    acts.appendChild(h('span',{class:'row',style:'gap:6px'},h('button',{class:'btn small',onclick:function(e){update(a,{addMinutes:+more.value||10},e.target);}},'⏱ Give extra time'),'+',more,h('span',{class:'small'},'min')));
+    var fin=h('button',{class:'btn small',title:'Ends the exam with the answers saved so far. The student can then see their score once you release scores.',onclick:function(){if(!fin._armed){fin._armed=true;fin.textContent='Click again: end this exam now';fin.className='btn small dangerfill';return;}update(a,{finish:true},fin);}},'⏹ End this student’s exam');
+    acts.appendChild(fin);}
   if(res.exam.access==='roster'&&a.status!=='in_progress'&&a.status!=='unlocked')acts.appendChild(h('label',{class:'check',title:'This student sees “not released yet” even after you release the scores'},
     h('input',{type:'checkbox',checked:!!a.held,onchange:function(e){update(a,{held:e.target.checked});}}),'🔒 Hold back this student’s score'));
   if(a.status==='kicked')acts.appendChild(h('label',{class:'check'},h('input',{type:'checkbox',checked:!!a.forgiven,onchange:function(e){update(a,{forgiven:e.target.checked});}}),'Forgive — grade normally'));
@@ -926,9 +972,9 @@ function reviewGrades(d,j){
     };
   },{wide:true});
 }
-function exportCSV(){var rows=[['Name','Class','Status','Score','Max','Percent','Short answers not graded','Times left window','Came back after cut','Started','Ended']];
-  res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(a){var s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven;
-    rows.push([a.name,a.cls||'',fail?'FAIL - left window':liveStatus(a)[0],fail?0:s.total,s.max,fail?0:(s.max?Math.round(s.total/s.max*1000)/10:''),s.pending,a.violations.length,a.reconnects||0,a.startMs?new Date(a.startMs).toLocaleString():'',a.endMs?new Date(a.endMs).toLocaleString():'']);});
+function exportCSV(){var cur=!!res.curve,rows=[['Name','Class','Status','Score','Max','Percent'].concat(cur?['Curved score','Curved percent']:[],['Short answers not graded','Times left window','Came back after cut','Started','Ended'])];
+  res.attempts.slice().sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(a){var s=scoreOf(a),fail=a.status==='kicked'&&!a.forgiven,cv=curvedOf(a);
+    rows.push([a.name,a.cls||'',fail?'FAIL - left window':liveStatus(a)[0],fail?0:s.total,s.max,fail?0:(s.max?Math.round(s.total/s.max*1000)/10:'')].concat(cur?[fail?0:(cv?cv.total:''),fail?0:(cv?cv.pct:'')]:[],[s.pending,a.violations.length,a.reconnects||0,a.startMs?new Date(a.startMs).toLocaleString():'',a.endMs?new Date(a.endMs).toLocaleString():'']));});
   var csv='﻿'+rows.map(function(r){return r.map(function(c){c=String(c);if(/^[=+\-@]/.test(c))c="'"+c;return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(',');}).join('\r\n');
   U.download(U.safeName(res.exam.title)+' - grades.csv',csv,'text/csv');}
 

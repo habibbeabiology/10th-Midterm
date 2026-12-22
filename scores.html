@@ -55,8 +55,11 @@ function result(code,j){
   var pct=j.max?Math.round(j.total/j.max*1000)/10:0;
   var parts=[h('h1',null,j.title),h('p',{class:'muted',style:'margin-top:0'},j.name)];
   if(j.fail)parts.push(h('div',{class:'setbox',style:'background:var(--bad2);color:var(--bad);font-weight:700'},'Result: FAIL — your exam ended because you left the exam window.'));
+  else if(j.curved)parts.push(h('div',{class:'bigscore'},h('div',{class:'small',style:'font-weight:700;color:var(--ok)'},'📈 Your score after the curve'),h('b',null,fmt(j.curved.total)),h('span',null,' / '+fmt(j.max)),h('div',{class:'pct'},j.curved.pct+'%'),
+      h('div',{class:'small muted',style:'margin-top:6px'},'Before the curve: '+fmt(j.total)+' / '+fmt(j.max)+' ('+pct+'%)')));
   else parts.push(h('div',{class:'bigscore'},h('b',null,fmt(j.total)),h('span',null,' / '+fmt(j.max)),h('div',{class:'pct'},pct+'%')));
   if(j.pending)parts.push(h('p',{class:'small',style:'color:var(--warn);font-weight:700'},j.pending+' answer'+(j.pending===1?' is':'s are')+' still being graded, so your score may still change.'));
+  if(j.questions&&j.curved)parts.push(h('p',{class:'small muted'},'The points for each question below are before the curve.'));
   if(j.questions){
     var tb=h('div',{class:'scorelist'});
     j.questions.forEach(function(q){
