@@ -21,7 +21,8 @@ var view='login', exams=[], exam=null, dirty=false, res=null, resTimer=null, ope
 function studentLink(){return location.href.replace(/[?#].*$/,'').replace(/teacher\.html$/i,'')+'';}
 function api(a,d){return U.api(a,Object.assign({pw:pw},d||{}));}
 function busy(btn,text){if(btn){btn.disabled=true;btn._t=btn.textContent;btn.textContent=text||'Saving…';}return function(){if(btn){btn.disabled=false;btn.textContent=btn._t;}};}
-function fail(e){if(/Wrong password|NO_PASSWORD/.test(e.message)){pw='';sessionStorage.removeItem('examPw');U.store('examPwSaved',null);view='login';render();}U.alertBox('Something went wrong',e.message);}
+var OLD_SERVER='Your Google server is still running an older Code.gs, so this new feature doesn’t work yet.\n\nIn Apps Script: select all the code in Code.gs, paste the new Code.gs over it and save. Then click Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy. (Saving alone is not enough, and “New deployment” makes a new link that the website doesn’t use.)';
+function fail(e){if(/Unknown action/.test(e.message)){U.alertBox('Update your server first',OLD_SERVER);return;}if(/Wrong password|NO_PASSWORD/.test(e.message)){pw='';sessionStorage.removeItem('examPw');U.store('examPwSaved',null);view='login';render();}U.alertBox('Something went wrong',e.message);}
 var navN=0;function go(v){navN++;var ub=document.getElementById('undobar');if(ub)ub.remove();view=v;clearInterval(resTimer);render();}
 function render(){var y=window.scrollY;var a=U.app();a.innerHTML='';a.className='builder';
   if(view!=='login')a.appendChild(topbar());
@@ -727,8 +728,9 @@ function endUnfinished(list,btn){
   U.openModal(function(b,c){b.appendChild(h('h2',null,'End '+left.length+' unfinished exam'+(left.length===1?'':'s')+'?'));
     b.appendChild(h('p',null,'These exams end now with the answers saved so far. Only do this when nobody is still taking the exam.'));
     b.appendChild(h('p',{class:'small'},left.map(function(a){return a.name;}).join(' · ')));
-    var go=h('button',{class:'btn primary',onclick:function(){go.disabled=true;var i=0;(function next(){if(i>=left.length){c();refresh(true);return;}var a=left[i++];go.textContent='Ending '+i+' of '+left.length+'…';
-      api('teacherUpdate',{id:a.id,changes:{finish:true}}).then(function(j){if(j.attempt){res.full[a.id]=j.attempt;patchSummary(j.attempt);}next();},function(){next();});})();}},'End them now');
+    var old=0,bad=[];var go=h('button',{class:'btn primary',onclick:function(){go.disabled=true;var i=0;(function next(){if(i>=left.length){c();refresh(true);
+      if(old)U.alertBox('Update your server first',OLD_SERVER);else if(bad.length)U.alertBox('Some exams did not end',bad.join('\n'));return;}var a=left[i++];go.textContent='Ending '+i+' of '+left.length+'…';
+      api('teacherUpdate',{id:a.id,changes:{finish:true}}).then(function(j){if(j.attempt){res.full[a.id]=j.attempt;patchSummary(j.attempt);if(j.attempt.status==='unlocked'||j.attempt.status==='in_progress')old++;}next();},function(e){bad.push(a.name+': '+e.message);next();});})();}},'End them now');
     b.appendChild(h('div',{class:'row'},h('button',{class:'btn',onclick:c},'Cancel'),go));});}
 function releaseBox(ex,list){
   if(ex.access!=='roster')return h('div',{class:'setbox small',style:'margin:10px 0'},'📊 Students can see their scores with their PIN only when the exam uses classes and PINs (“Who takes the exam” in the exam settings). For this exam, tell students their scores yourself or use the CSV.');
@@ -765,7 +767,7 @@ function update(a,changes,btn){
   var d=instant?function(){}:busy(btn,'…');
   return api('teacherUpdate',{id:a.id,changes:changes}).then(function(j){d();if(instant)setSaving(-1);
     if(j.removed){res.attempts=res.attempts.filter(function(x){return x.id!==a.id;});delete res.full[a.id];delete openRow[a.id];}
-    else if(j.attempt){res.full[a.id]=j.attempt;patchSummary(j.attempt);}
+    else if(j.attempt){res.full[a.id]=j.attempt;patchSummary(j.attempt);if(changes.finish&&(j.attempt.status==='unlocked'||j.attempt.status==='in_progress'))U.alertBox('Update your server first',OLD_SERVER);}
     lastSig='';var ae=document.activeElement;if(!(ae&&/INPUT/.test(ae.tagName)))render();
   },function(e){d();if(instant)setSaving(-1);fail(e);refresh(true);});}
 var savingN=0;function setSaving(n){savingN=Math.max(0,savingN+n);var b=document.getElementById('savingbadge');if(b)b.textContent=savingN?'Saving…':'All changes saved ✓';}

@@ -22,7 +22,8 @@ const ONLINE_MS = 90000; // an attempt heard from within this time is still open
 const GRACE_MS = 120000; // answers are still accepted 2 minutes after the deadline (slow networks)
 
 /* ------------------------------------------------------------------ entry points */
-function doGet() { return json({ ok: true, service: 'exam-server', version: 1, now: Date.now() }); }
+const BUILD = '2026-12-22 curve';   // shown when you open the server link in a browser: tells you which Code.gs is deployed
+function doGet() { return json({ ok: true, service: 'exam-server', version: 2, build: BUILD, now: Date.now() }); }
 
 function doPost(e) {
   let req;
